@@ -2845,7 +2845,6 @@ IP-CIDR,118.144.88.126/32,no-resolve
 IP-CIDR,118.144.88.215/28,no-resolve
 IP-CIDR,118.144.88.215/32,no-resolve
 IP-CIDR,118.144.88.216/32,no-resolve
-IP-CIDR,119.188.13.0/24,no-resolve
 IP-CIDR,119.4.249.166/32,no-resolve
 IP-CIDR,120.132.57.41/32,no-resolve
 IP-CIDR,120.132.63.203/32,no-resolve
