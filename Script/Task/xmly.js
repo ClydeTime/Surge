@@ -5,41 +5,31 @@
 适配: MartinsKing，2026-12-20
 
 用法: 装 ximalaya-AutoSign 模块（或签到合集 + GetCookie），后台退出后
-重开喜马拉雅抓 CK，每天 08:35 自动签到并做积分任务。CK 失效会通知，
-临时开启 GetCookie 重开 App 重抓即可。
+重开喜马拉雅抓 CK，每天 08:35 自动签到并做看视频/看广告任务。CK 失效
+会通知，临时开启 GetCookie 重开 App 重抓即可。
 */
 
 // 存储 key 与旧版一致，已抓 CK 直接可用
 const HEADERS_KEY = "xmly_headers";
-const WATCH_KEY = "xmly_watch";    // 看广告进度 {num, time}
-const SPEC_KEY = "xmly_spec";      // 特殊任务进度 {num, time, tried, ids}
+const WATCH_KEY = "xmly_watch";    // 看视频/广告当日进度 {num, time}
+const SPEC_KEY = "xmly_spec";      // 旧特殊任务进度，已下线，启动时清理
 const SIGN_KEY = "xmly_last_sign"; // 最近签到日期 yyyy-MM-dd
 
 const SIGN_URL = "https://hybrid.ximalaya.com/web-activity/signIn/v2/signIn?v=new";
-const TASK_BASE = "https://m.ximalaya.com/web-activity/task/v2";
 const POINT_URL = "https://m.ximalaya.com/web-hybrid-server/api/point/info?aid=87";
-const MOBILE_BASE = "https://mobile.ximalaya.com";
-const TRACK_ID = 423641159;         // 收藏、点赞用的声音
-const COMMENT_TRACK_ID = 424771991; // 评论用的声音
-const FEED_ID = 217014623;          // 动态点赞用的动态
-const FOLLOW_UID = 2342717;         // 关注任务用的用户
-const COMMENT_TEXTS = ["讲得真好，听完很有收获", "声音很好听，继续加油", "内容很扎实，值得一听", "每天都来听，感谢分享", "讲得很生动，推荐给大家", "听完意犹未尽，期待更新", "制作很用心，好评", "这期讲得特别清楚"];
-
-// 任务动作表：旧硬编码 ID + 标题关键词双匹配，服务端列表里有哪个做哪个
-const ACTIONS = [
-  { id: 96,  key: "share",   match: /分享/,       label: "分享" },
-  { id: 168, key: "collect", match: /收藏/,       label: "收藏声音" },
-  { id: 169, key: "feed",    match: /动态.*赞|赞.*动态/, label: "动态点赞" },
-  { id: 170, key: "track",   match: /声音.*赞|赞.*声音|点赞/, label: "声音点赞" },
-  { id: 171, key: "follow",  match: /关注/,       label: "关注用户" },
-  { id: 336, key: "comment", match: /评论/,       label: "声音评论" },
+const BUNDLE_VERSION = "0.0.1284"; // 积分中心前端版本，任务列表接口参数
+const LIST_QUERY = "?tag=pc&rn-credit-bundle-version=" + BUNDLE_VERSION;
+// 两个任务活动：112 积分中心（看视频）、183 每日抢现金（看广告+每日挑战）
+const ACTIVITIES = [
+  { aid: 112, base: "https://m.ximalaya.com/web-activity/task/v2", listPath: "/taskRecords" },
+  { aid: 183, base: "https://m.ximalaya.com/x-web-activity/task/v2", listPath: "/taskRecords/v2" },
 ];
-const WATCH_ID = 252; // 看广告任务旧 ID，列表里按 ID 或标题找
 
 // ---------- 基础工具 ----------
 
 function log(text) { console.log("[喜马拉雅] " + text); }
 function notify(title, body) { $notification.post(title, "", body || ""); }
+function sleep(ms) { return new Promise((res) => setTimeout(res, ms)); }
 
 function today() {
   const d = new Date();
@@ -60,24 +50,6 @@ function loadJson(key) {
 }
 function saveJson(key, obj) { $persistentStore.write(JSON.stringify(obj), key); }
 
-// 旧版进度 {num, time}；跨天清零。ids 记录当日已做过动作的任务，防重复点赞/评论
-function loadProgress(key) {
-  const p = loadJson(key);
-  const sameDay = typeof p.time === "string" && p.time.slice(0, 10) === today();
-  return {
-    num: sameDay ? (Number(p.num) || 0) : 0,
-    time: sameDay ? p.time : "",
-    tried: sameDay && p.tried === today() ? p.tried : "",
-    ids: sameDay && Array.isArray(p.ids) ? p.ids : [],
-  };
-}
-function saveProgress(key, p) {
-  const out = { num: p.num, time: nowText() };
-  if (p.tried) out.tried = p.tried;
-  if (p.ids && p.ids.length) out.ids = p.ids;
-  saveJson(key, out);
-}
-
 function headerOf(headers, name) {
   for (const k of Object.keys(headers || {})) {
     if (k.toLowerCase() === name && headers[k]) return String(headers[k]);
@@ -90,13 +62,15 @@ function headerOf(headers, name) {
 let cookie = "";
 let userAgent = "";
 
-function request(method, url, body, contentType) {
+function request(method, url, body) {
   return new Promise((resolve) => {
     const headers = { Cookie: cookie };
     if (userAgent) headers["User-Agent"] = userAgent;
-    if (contentType) headers["Content-Type"] = contentType;
     const opts = { url, headers, timeout: 10 };
-    if (body !== undefined) opts.body = body;
+    if (body !== undefined) {
+      opts.body = JSON.stringify(body);
+      headers["Content-Type"] = "application/json";
+    }
     $httpClient[method](opts, (err, resp, data) => {
       if (err) return resolve({ networkError: String((err && err.message) || err) });
       let json = null;
@@ -105,8 +79,7 @@ function request(method, url, body, contentType) {
     });
   });
 }
-const postJson = (url, obj) => request("post", url, JSON.stringify(obj), "application/json");
-const postForm = (url, body) => request("post", url, body, "application/x-www-form-urlencoded");
+const postJson = (url, obj) => request("post", url, obj);
 const getReq = (url) => request("get", url);
 
 // ret 50 / HTTP 401 / needLogin 为登录失效（无凭证实测 {"ret":50,"msg":"请登录"}）
@@ -141,23 +114,32 @@ function captureCookie() {
 // ---------- 签到与积分 ----------
 
 // 返回 ok / already / expired / failed；rewardFailed 表示签到成功但奖励未下发
-async function signIn() {
-  let r = await postJson(SIGN_URL, { aid: 87 });
-  if (r.networkError) {
-    await new Promise((res) => setTimeout(res, 2000));
-    r = await postJson(SIGN_URL, { aid: 87 });
-  }
-  if (r.networkError) { log("签到网络失败: " + r.networkError); return { state: "failed", reason: "网络失败" }; }
+async function signInOnce() {
+  const r = await postJson(SIGN_URL, { aid: 87 });
+  if (r.networkError) return { state: "failed", reason: "网络失败", network: true };
   if (isLoginExpired(r)) return { state: "expired" };
   const j = r.json;
   if (j && j.ret === 0) {
     const msg = msgOf(r);
     log("签到成功: " + (msg || "ok"));
-    return { state: "ok", rewardFailed: /失败|未到账|异常/.test(msg) };
+    return { state: "ok", rewardFailed: /失败|未到账|异常/.test(msg), msg };
   }
   if (/已签到|已经签到|重复签到|今日已/.test(msgOf(r))) { log("今日已签到"); return { state: "already" }; }
   log("签到失败 ret=" + (j && j.ret) + " " + msgOf(r));
   return { state: "failed", reason: msgOf(r) || ("ret " + (j && j.ret)) };
+}
+
+async function signIn() {
+  let r = await signInOnce();
+  if (r.network) { await sleep(2000); r = await signInOnce(); }
+  // 奖励下发失败时隔几秒重试一次签到（签到本身幂等），仍失败如实报
+  if (r.state === "ok" && r.rewardFailed) {
+    await sleep(3000);
+    const again = await signInOnce();
+    if (again.state === "already" || (again.state === "ok" && !again.rewardFailed)) r.rewardFailed = false;
+    else log("奖励下发重试仍失败: " + (again.msg || again.reason || again.state));
+  }
+  return r;
 }
 
 async function pointInfo() {
@@ -166,183 +148,111 @@ async function pointInfo() {
   return null;
 }
 
-// ---------- 任务列表（动态） ----------
+// ---------- 任务列表 ----------
 
-// taskRecords 返回当日任务列表；结构未公开，防御式解析：递归找带 taskId/id 的对象数组
-function extractTasks(json) {
-  const found = [];
-  const seen = new Set();
-  (function walk(node, depth) {
-    if (!node || typeof node !== "object" || depth > 6) return;
-    if (Array.isArray(node)) { node.forEach((n) => walk(n, depth + 1)); return; }
-    const id = Number(node.taskId !== undefined ? node.taskId : node.id);
-    if (id > 0 && !seen.has(id) &&
-        (node.title !== undefined || node.name !== undefined || node.taskName !== undefined ||
-         node.status !== undefined || node.state !== undefined)) {
-      seen.add(id);
-      found.push({
-        id,
-        title: String(node.title || node.name || node.taskName || ""),
-        status: node.status !== undefined ? node.status : node.state,
-        progress: Number(node.progress !== undefined ? node.progress : node.currentProgress) || 0,
-        target: Number(node.target !== undefined ? node.target : (node.totalProgress || node.maxProgress)) || 0,
-      });
-    }
-    Object.keys(node).forEach((k) => walk(node[k], depth + 1));
-  })(json && json.data, 0);
-  return found;
+// 真实结构（2026-12-20 真机抓包）：data.taskItems[] + data.summaryTask，
+// status 0=去完成 1=领取 2=已完成，progress=已完成次数，condition=目标次数
+function normalizeTask(raw, act) {
+  return {
+    id: Number(raw.id),
+    aid: act.aid,
+    base: act.base,
+    title: String(raw.title || ""),
+    taskType: Number(raw.taskType) || 0,
+    status: Number(raw.status) || 0,
+    progress: Number(raw.progress) || 0,
+    condition: Number(raw.condition) || 0,
+  };
 }
 
-// 返回任务数组；null 表示没拿到列表（网络/登录/结构异常），调用方走旧硬编码兜底
-async function fetchTasks() {
-  const r = await postJson(TASK_BASE + "/taskRecords?tag=pc", { aid: 112 });
-  if (r.networkError) { log("拉任务列表网络失败: " + r.networkError); return null; }
-  if (isLoginExpired(r)) { log("拉任务列表: CK 已失效"); return null; }
-  if (!r.json || r.json.ret !== 0) {
-    log("拉任务列表失败 ret=" + (r.json && r.json.ret) + " " + msgOf(r));
+// 返回 {tasks, summary}；null 表示没拿到（网络/登录/结构异常）
+async function fetchActivity(act) {
+  const r = await getReq(act.base + act.listPath + LIST_QUERY);
+  if (r.networkError) { log("拉任务列表(aid=" + act.aid + ")网络失败: " + r.networkError); return null; }
+  if (isLoginExpired(r)) { log("拉任务列表(aid=" + act.aid + "): CK 已失效"); return null; }
+  const data = r.json && r.json.ret === 0 ? r.json.data : null;
+  if (!data || !Array.isArray(data.taskItems)) {
+    log("拉任务列表(aid=" + act.aid + ")失败 ret=" + (r.json && r.json.ret) + " " + msgOf(r));
     return null;
   }
-  const tasks = extractTasks(r.json);
-  log("任务列表 " + tasks.length + " 个: " +
-    (tasks.map((t) => t.id + (t.title ? "(" + t.title + ")" : "") + " status=" + t.status).join(", ") || "空"));
-  return tasks;
+  const tasks = data.taskItems.map((t) => normalizeTask(t, act));
+  const summary = data.summaryTask ? normalizeTask(data.summaryTask, act) : null;
+  log("任务列表(aid=" + act.aid + ") " + tasks.length + " 个: " +
+    tasks.map((t) => t.id + "(" + t.title + " type=" + t.taskType + " " + t.progress + "/" + t.condition + " status=" + t.status + ")").join(", "));
+  return { tasks, summary };
 }
 
-// 列表里找某个动作对应的任务：先按旧 ID，再按标题关键词
-function findTask(tasks, action) {
-  return tasks.find((t) => t.id === action.id) ||
-    tasks.find((t) => t.title && action.match.test(t.title)) || null;
-}
+// ---------- 看视频/看广告任务（taskType=109） ----------
 
-// ---------- 看广告任务 ----------
-
-// 返回 {done, total, present}；present=false 表示服务端已无此任务
-async function watchAds(progress, tasks) {
-  let taskId = WATCH_ID;
-  let total = 6;
-  if (tasks) {
-    const t = tasks.find((x) => x.id === WATCH_ID) ||
-      tasks.find((x) => /广告|视频/.test(x.title));
-    if (!t) { log("任务列表无看广告任务，跳过"); return { done: 0, total: 0, present: false }; }
-    taskId = t.id;
-    if (t.target > 0) total = t.target;
-    if (t.progress > progress.num) progress.num = Math.min(t.progress, total);
-  }
-  for (let i = progress.num; i < total; i++) {
-    const tokenRes = await postJson(TASK_BASE + "/genTaskToken", { aid: 112, taskId });
-    const token = tokenRes.json && tokenRes.json.ret === 0 && tokenRes.json.data && tokenRes.json.data.token;
-    if (!token) {
-      log("看广告取 token 失败 ret=" + (tokenRes.json && tokenRes.json.ret) + " " + msgOf(tokenRes));
-      break;
-    }
-    const r = await postJson(TASK_BASE + "/incrTaskProgress", { aid: 112, taskId, token, progress: 1 });
-    const status = r.json && r.json.ret === 0 && r.json.data ? r.json.data.status : null;
-    if (status === 0) {
-      progress.num += 1;
-      saveProgress(WATCH_KEY, progress);
-    } else if (status === -1) { // 服务端判定今日已全部完成
-      progress.num = total;
-      saveProgress(WATCH_KEY, progress);
-      break;
-    } else {
-      log("看广告交还失败 status=" + status + " ret=" + (r.json && r.json.ret) + " " + msgOf(r));
-      break;
-    }
-  }
-  return { done: Math.min(progress.num, total), total, present: true };
-}
-
-// ---------- 特殊任务动作 ----------
-
-async function okRet(promise, label) {
-  const r = await promise;
-  const ok = !!(r.json && r.json.ret === 0);
-  log(label + (ok ? "成功" : "失败 ret=" + (r.json && r.json.ret) + " " + msgOf(r) + (r.networkError ? " " + r.networkError : "")));
-  return ok;
-}
-
-const DO_ACTION = {
-  share: async () => {
-    await okRet(getReq(MOBILE_BASE + "/thirdparty-share/share/content?srcId=422711158&srcType=7&subType=1098&tpName=weixin"), "分享");
-  },
-  collect: async () => {
-    await okRet(postJson(MOBILE_BASE + "/general-relation-service/track/collect/add/1667873518984", { relatedId: TRACK_ID, businessType: 100 }), "收藏声音");
-    await okRet(postJson(MOBILE_BASE + "/general-relation-service/track/collect/delete/1667873518984", { relatedId: TRACK_ID, businessType: 100 }), "取消收藏");
-  },
-  feed: async () => {
-    await okRet(postJson(MOBILE_BASE + "/chaos/v2/feed/praise/create", { feedId: FEED_ID }), "动态点赞");
-    await okRet(postJson(MOBILE_BASE + "/chaos/v2/feed/praise/delete", { feedId: FEED_ID }), "取消动态点赞");
-  },
-  track: async () => {
-    await okRet(postForm(MOBILE_BASE + "/favourite-business/favorite/track", "favorite=1&trackId=" + TRACK_ID), "声音点赞");
-    await okRet(postForm(MOBILE_BASE + "/favourite-business/favorite/track", "favorite=0&trackId=" + TRACK_ID), "取消声音点赞");
-  },
-  follow: async () => {
-    await okRet(postForm(MOBILE_BASE + "/mobile/follow", "bizType=11&isFollow=1&toUid=" + FOLLOW_UID), "关注用户");
-    await okRet(postForm(MOBILE_BASE + "/mobile/follow", "bizType=13&isFollow=0&toUid=" + FOLLOW_UID), "取消关注");
-  },
-  comment: async () => {
-    const uidRes = await getReq("https://passport.ximalaya.com/user-http-app/v1/nickname/info");
-    const uid = uidRes.json && uidRes.json.data && uidRes.json.data.uid;
-    if (!uid) { log("获取 uid 失败，跳过评论任务"); return; }
-    const text = COMMENT_TEXTS[new Date().getDate() % COMMENT_TEXTS.length];
-    const create = await postForm(
-      MOBILE_BASE + "/comment-mobile/v1/create",
-      "content=" + encodeURIComponent(text) + "&source=0&synchaos=1&timeStampType=1&trackId=" + COMMENT_TRACK_ID + "&uid=" + uid
-    );
-    const commentId = create.json && create.json.ret === 0 ? create.json.id : 0;
-    if (commentId) {
-      await okRet(postForm(MOBILE_BASE + "/comment-mobile/delete", "commentId=" + commentId + "&trackId=" + COMMENT_TRACK_ID), "删除评论");
-    } else {
-      log("评论失败 ret=" + (create.json && create.json.ret) + " " + msgOf(create));
-    }
-  },
-};
-
-// 交还一个任务：status 0 交还成功 / 1 今日已交还 / -1 未完成 / -2 任务不存在或已下线（真机实测）
-async function drawAward(taskId, label) {
-  const r = await postJson(TASK_BASE + "/drawTaskAward", { aid: 112, taskId });
+// 领取奖励：status 0 领取成功 / 1 已领取 / -1 未完成 / -2 任务不存在
+async function drawAward(task) {
+  const r = await postJson(task.base + "/drawTaskAward", { aid: task.aid, taskId: task.id });
   const status = r.json && r.json.ret === 0 && r.json.data ? r.json.data.status : null;
-  if (status === 0 || status === 1) return true;
-  const why = status === -1 ? "未完成" : status === -2 ? "任务不存在/已下线" : "未知状态";
-  log("交还任务 " + taskId + (label ? "(" + label + ")" : "") + " 失败 status=" + status +
-    " " + why + " ret=" + (r.json && r.json.ret) + " " + msgOf(r));
+  if (status === 0 || status === 1) { log("领取任务 " + task.id + "(" + task.title + ") 成功"); return true; }
+  log("领取任务 " + task.id + "(" + task.title + ") 失败 status=" + status +
+    " ret=" + (r.json && r.json.ret) + " " + msgOf(r));
   return false;
 }
 
-// 返回 {done, total, present}
-async function specTasks(progress, tasks) {
-  // 决定今天要交还的任务：有列表按列表（服务端没有的不硬交），没列表用旧硬编码兜底
-  let plan; // [{taskId, action}]
-  if (tasks) {
-    plan = [];
-    for (const action of ACTIONS) {
-      const t = findTask(tasks, action);
-      if (t) plan.push({ taskId: t.id, action });
-      else log("任务列表无「" + action.label + "」，跳过");
+// 按服务端 progress 差额补次数：genTaskToken 取 token 后 incrTaskProgress 交还一次
+async function doVideoTask(task) {
+  if (task.status === 2) return task.condition;
+  if (task.status === 1) { await drawAward(task); return task.condition; }
+  let done = Math.min(task.progress, task.condition);
+  while (done < task.condition) {
+    const tokenRes = await postJson(task.base + "/genTaskToken", { aid: task.aid, taskId: task.id });
+    const token = tokenRes.json && tokenRes.json.ret === 0 && tokenRes.json.data && tokenRes.json.data.token;
+    if (!token) {
+      log("任务 " + task.id + "(" + task.title + ") 取 token 失败 ret=" +
+        (tokenRes.json && tokenRes.json.ret) + " " + msgOf(tokenRes));
+      break;
     }
-    if (!plan.length) return { done: 0, total: 0, present: false };
-  } else {
-    plan = ACTIONS.map((action) => ({ taskId: action.id, action }));
+    const r = await postJson(task.base + "/incrTaskProgress",
+      { aid: task.aid, taskId: task.id, token, progress: 1 });
+    const status = r.json && r.json.ret === 0 && r.json.data ? r.json.data.status : null;
+    if (status === 0) {
+      done += 1;
+    } else if (status === -1) { // 服务端判定今日已全部完成
+      done = task.condition;
+      break;
+    } else {
+      log("任务 " + task.id + "(" + task.title + ") 交还失败 status=" + status +
+        " ret=" + (r.json && r.json.ret) + " " + msgOf(r));
+      break;
+    }
   }
+  if (done >= task.condition) await drawAward(task);
+  return done;
+}
 
-  // 动作当日只做一遍（按任务 ID 记录），重跑只重复交还
-  for (const item of plan) {
-    if (progress.ids.includes(item.taskId)) continue;
-    await DO_ACTION[item.action.key]();
-    progress.ids.push(item.taskId);
-    progress.tried = today();
-    saveProgress(SPEC_KEY, progress);
+// 只做 taskType=109；导流(12/102)、每日收听(4)等不做不算分母
+async function videoTasks(activities) {
+  const result = { present: false, listOk: false, groups: [] };
+  for (const act of ACTIVITIES) {
+    const data = activities[act.aid];
+    if (!data) continue;
+    result.listOk = true;
+    const tasks = data.tasks.filter((t) => t.taskType === 109 && t.condition > 0);
+    if (!tasks.length) continue;
+    result.present = true;
+    let done = 0, total = 0;
+    for (const task of tasks) {
+      total += task.condition;
+      done += await doVideoTask(task);
+    }
+    result.groups.push({ aid: act.aid, done, total });
   }
-  await fetchTasks(); // 刷新任务记录，让服务端登记刚做的动作
+  return result;
+}
 
-  let done = 0;
-  for (const item of plan) {
-    if (await drawAward(item.taskId, item.action.label)) done += 1;
-  }
-  progress.num = done;
-  saveProgress(SPEC_KEY, progress);
-  return { done, total: plan.length, present: true };
+// 每日挑战（aid=183 summaryTask）：做完广告任务后刷新，status=1 时领取
+async function dailyChallenge(before) {
+  if (!before) return null;
+  const act = ACTIVITIES.find((a) => a.aid === 183);
+  const fresh = await fetchActivity(act);
+  const summary = (fresh && fresh.summary) || before;
+  if (summary.status === 1) await drawAward(summary);
+  return summary;
 }
 
 // ---------- 主流程 ----------
@@ -355,11 +265,9 @@ async function main() {
     notify("喜马拉雅签到失败", "未抓到 CK，开启 GetCookie 后重开 App");
     return;
   }
+  if ($persistentStore.read(SPEC_KEY)) $persistentStore.write("", SPEC_KEY); // 清旧特殊任务残留
 
-  const watch = loadProgress(WATCH_KEY);
-  const spec = loadProgress(SPEC_KEY);
   const alreadySignedToday = $persistentStore.read(SIGN_KEY) === today();
-
   let signState = "already";
   let rewardFailed = false;
   if (!alreadySignedToday) {
@@ -377,23 +285,30 @@ async function main() {
     $persistentStore.write(today(), SIGN_KEY);
   }
 
-  const tasks = await fetchTasks();
-  const watchResult = await watchAds(watch, tasks);
-  const specResult = await specTasks(spec, tasks);
+  const activities = {};
+  for (const act of ACTIVITIES) activities[act.aid] = await fetchActivity(act);
+  const video = await videoTasks(activities);
+  const challenge = await dailyChallenge(activities[183] && activities[183].summary);
   const point = await pointInfo();
 
-  const watchDone = !watchResult.present || watchResult.done >= watchResult.total;
-  const specDone = !specResult.present || specResult.done >= specResult.total;
-  if (alreadySignedToday && watchDone && specDone) {
+  const doneNum = video.groups.reduce((s, g) => s + g.done, 0);
+  saveJson(WATCH_KEY, { num: doneNum, time: nowText() });
+
+  const videoDone = video.groups.every((g) => g.done >= g.total);
+  const challengeDone = !challenge || challenge.status === 2 || challenge.progress >= challenge.condition;
+  if (alreadySignedToday && videoDone && challengeDone && video.listOk) {
     log("今日已全部完成，跳过通知");
     return;
   }
   const parts = [];
   if (point !== null) parts.push("积分 " + point);
   if (rewardFailed) parts.push("奖励下发失败");
-  if (watchResult.present) parts.push("视频任务 " + watchResult.done + "/" + watchResult.total);
-  if (specResult.present) parts.push("特殊任务 " + specResult.done + "/" + specResult.total);
-  if (!watchResult.present && !specResult.present) parts.push("积分任务已下线");
+  for (const g of video.groups) {
+    parts.push((g.aid === 112 ? "看视频 " : "看广告 ") + g.done + "/" + g.total);
+  }
+  if (challenge) parts.push("每日挑战 " + Math.min(challenge.progress, challenge.condition) + "/" + challenge.condition);
+  if (!video.listOk) parts.push("任务列表拉取失败");
+  else if (!video.present) parts.push("无看视频/广告任务");
   notify(signState === "ok" ? "喜马拉雅签到成功" : "喜马拉雅今日已签到", parts.join(" · "));
 }
 
