@@ -2,7 +2,8 @@
 喜马拉雅签到（自动获取 CK）— Surge 版
 来源: yml2213、chavyleung 的喜马拉雅签到；青龙版参考 lzwme/ql-scripts
 参考: https://github.com/lzwme/ql-scripts/blob/main/ql_xmlySign.ts
-适配: MartinsKing，2026-12-20
+适配: MartinsKing
+版本: v1.0.1（2026-12-20）
 
 用法: 装 ximalaya-AutoSign 模块（或签到合集 + GetCookie），后台退出后
 重开喜马拉雅抓 CK，每天 08:35 自动签到并做看视频/看广告任务。CK 失效
@@ -182,7 +183,8 @@ function normalizeTask(raw, act) {
 
 // 返回 {tasks, summary}；null 表示没拿到（网络/登录/结构异常）
 async function fetchActivity(act) {
-  const r = await getReq(act.base + act.listPath + LIST_QUERY);
+  let r = await getReq(act.base + act.listPath + LIST_QUERY);
+  if (r.status === 405) r = await postJson(act.base + act.listPath + LIST_QUERY, { aid: act.aid });
   if (r.networkError) { log("拉任务列表(aid=" + act.aid + ")网络失败: " + r.networkError); return null; }
   if (isLoginExpired(r)) { log("拉任务列表(aid=" + act.aid + "): CK 已失效"); return null; }
   const data = r.json && r.json.ret === 0 ? r.json.data : null;
@@ -274,6 +276,7 @@ async function dailyChallenge(before) {
 // ---------- 主流程 ----------
 
 async function main() {
+  log("版本 v1.0.1");
   const headers = loadJson(HEADERS_KEY);
   capturedHeaders = headers;
   cookie = headerOf(headers, "cookie");

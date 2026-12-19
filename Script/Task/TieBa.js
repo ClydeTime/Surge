@@ -2,7 +2,8 @@
 百度贴吧签到 — Surge 版
 来源: sazs34 BDTB_DailyBonus、MartinsKing 原版（参考 Nobyda、chavyleung）
 参考: https://github.com/mickeu/surge/commit/b6aae91f1a972f4fad2ee0a74bfa2acb2ea935a7
-适配: MartinsKing，2026-12-19
+适配: MartinsKing
+版本: v1.0.0（2026-12-19）
 
 用法: 装 TieBa-AutoSign 模块（或签到合集 + GetCookie），打开贴吧 App 一次抓 CK，
 每天 09:00 自动签到全部关注贴吧。CK 失效会通知，临时开启 GetCookie 打开贴吧重抓。

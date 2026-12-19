@@ -2,7 +2,8 @@
 NGA签到（刮墙）— Surge 版
 来源: chouchoui/QuanX（NGA刮墙）
 参考: https://github.com/agluo/ql-script-hub（nga_checkin.py，青龙版接口）
-适配: MartinsKing，2026-12-19
+适配: MartinsKing
+版本: v1.0.0（2026-12-19）
 
 用法: 开启 GetCookie 模块，打开 NGA 玩家社区 App 点任务页抓 CK，抓完关闭；
 每天 08:40 自动签到并领取每日任务。CK 失效会通知，临时开启 GetCookie 重抓即可。

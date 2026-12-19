@@ -2,7 +2,8 @@
 阿里云盘签到（自动获取 Token）— Surge 版
 来源: zqzess（原脚本作者）
 参考: https://github.com/lzwme/ql-scripts/blob/main/ql_alipan_signin.ts
-适配: MartinsKing，2026-12-19
+适配: MartinsKing
+版本: v1.0.0（2026-12-19）
 
 用法: 装签到合集 + GetCookie，开启 GetCookie 打开阿里云盘一次抓 Token，
 抓完关闭；每天 00:12 自动签到并尝试领取奖励。Token 失效会通知，

@@ -2,7 +2,8 @@
 腾讯视频签到 — Surge 版
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
-适配: MartinsKing，2026-12-19
+适配: MartinsKing
+版本: v1.0.0（2026-12-19）
 
 用法: 开启 GetCookie，App 会员中心抓 txspCookie，网页版刷新抓
 txspRefreshCookie、txspRefreshBody，抓完关闭；每天 05:00 自动签到。

@@ -2,7 +2,8 @@
 高德打车签到 — Surge 版
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
-适配: MartinsKing，2026-12-19
+适配: MartinsKing
+版本: v1.0.0（2026-12-19）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。

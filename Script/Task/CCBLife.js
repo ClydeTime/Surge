@@ -1,3 +1,9 @@
+/*
+建行生活签到 — Surge 版
+适配: MartinsKing
+版本: v1.0.0（2026-12-19）
+*/
+
 const $ = new Env('建行生活');
 let AppId = '1472477795', giftMap = { "1": "打车", "2": "外卖", "3": "骑行" }, message = '', giftType = '2';
 let autoLoginInfo = $.getdata('JHSH_LOGIN_INFO') || '';  // 刷新 session 所需的数据

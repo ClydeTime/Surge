@@ -2,7 +2,8 @@
 拼多多打卡（自动获取 CK）— Surge 版
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
-适配: MartinsKing，2026-12-19
+适配: MartinsKing
+版本: v1.0.0（2026-12-19）
 
 用法: 装 PDD-AutoSign 模块（或签到合集 + GetCookie），打开拼多多一次抓 CK，
 每天 08:18/12:18 自动打卡，抽奖日不抽。CK 失效或久未刷新会通知，
