@@ -1,5 +1,5 @@
 #!name=Cookie获取-MK
-#!desc=该模块适用于定时签到脚本的Cookie获取. 集成: BiliBili, 喜马拉雅, NGA, 腾讯视频, 贴吧, 建行生活, 高德打车, 阿里云盘, 拼多多; 请在使用后手动将其禁用，以免产生不必要的MITM.（拼多多CK会过期，建议保留其抓取以便自动刷新，或改用PDD-AutoSign独立模块）
+#!desc=该模块适用于定时签到脚本的Cookie获取. 集成: BiliBili, 喜马拉雅, NGA, 腾讯视频, 贴吧, 建行生活, 高德打车, 阿里云盘, 拼多多; 请在使用后手动将其禁用，以免产生不必要的MITM.（拼多多CK靠日常打开App自动刷新，长期不打开可能失效，建议保留其抓取，或改用PDD-AutoSign独立模块）
 #!system=ios
 #!category= MK
 
@@ -32,11 +32,11 @@ NGA玩家社区Cookie = type=http-request,pattern=^https?:\/\/ngabbs.com\/nuke.p
 
 阿里云盘Token = type=http-request,pattern=^https:\/\/auth\.alipan\.com\/v2\/account\/token,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/ADrive.js,requires-body=1
 
-拼多多CK(m.pinduoduo.net) = type=http-request,requires-body=0,pattern=^https:\/\/m\.pinduoduo\.net\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
+拼多多CK(m.pinduoduo.net) = type=http-request,requires-body=0,pattern=^https:\/\/m\.pinduoduo\.net\/(proxy\/api\/|tandy_vase),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 
 拼多多CK(api.pinduoduo.com) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 
-拼多多CK(mobile.yangkeduo.com) = type=http-request,requires-body=0,pattern=^https:\/\/mobile\.yangkeduo\.com\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
+拼多多CK(mobile.yangkeduo.com) = type=http-request,requires-body=0,pattern=^https:\/\/mobile\.yangkeduo\.com\/(proxy\/api\/|[^?]*\.html),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 
 [MITM]
 hostname = %APPEND% app.bilibili.com, m.bilibili.com, xmc.ximalaya.com, ngabbs.com, iacc.rec.qq.com, c.tieba.baidu.com, tiebac.baidu.com, yunbusiness.ccb.com, m5.amap.com, dache.amap.com, auth.alipan.com, m.pinduoduo.net, api.pinduoduo.com, mobile.yangkeduo.com

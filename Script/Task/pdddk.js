@@ -13,7 +13,7 @@ Surge 适配: MartinsKing（@ClydeTime），2026-12-19
 使用说明:
   1. 安装模块 Task/PDD-AutoSign.sgmodule（或 GetCookie + 签到合集，二选一，勿重复装定时任务）。
   2. 打开拼多多 App / 百亿补贴会员打卡页一次，收到「CK 获取成功」通知即完成抓取。
-  3. 此后每天 08:18 自动打卡；CK 失效时会通知，重新打开打卡页即可自动刷新。
+  3. 此后每天 08:18 自动打卡，12:18 兜底重试（已成功自动跳过）；CK 失效时会通知，重新打开拼多多即可自动刷新。
   4. 抽奖日只通知不自动抽奖，与原项目行为一致。
 
 Surge 适配与优化（相对原 QX 版）:
@@ -30,12 +30,24 @@ Surge 适配与优化（相对原 QX 版）:
     手动重跑都不重复打卡）；模块 argument 传 force 可强制重新查询。
   - 网络容错: 查询接口网络错误/5xx 自动重试一次；签到接口不重试，避免重复提交。
   - 日志脱敏: 不再打印 uid、Token 长度和响应体片段，只记状态与错误码。
+  - 拦截收窄: 三个域名各取所需（见下），但路径只匹配打卡页/接口/页面请求，
+    不再拦截图片、JS 等静态资源，脚本唤醒次数大幅减少。
+    m.pinduoduo.net 给打卡页 Cookie/anti-token/UA；api.pinduoduo.com 给 App
+    原生 accesstoken（日常打开 App 即可刷新 CK，不必进打卡页）；
+    mobile.yangkeduo.com 给 H5 登录 Cookie（PDDAccessToken 可能只挂在此域）。
+  - CK 保活: 每日打卡请求本身即活跃保活；响应 Set-Cookie 下发的新凭证自动
+    合并保存（滑动续期）；anti-token 过期触发风控时自动去掉它重试一次；
+    CK 超过 20 天未刷新时在成功通知里提醒打开一次拼多多；另有 12:18 第二次
+    定时兜底（当日已成功会自动跳过，CK 失效通知每天最多一次）。
+    说明: 拼多多未公开 PDDAccessToken 有效期，App 登录态通常可维持数周以上，
+    但被服务端吊销/过期后任何脚本都无法自救，只能打开 App 自动重新捕获。
 
 [Script]
 拼多多打卡 = type=cron,cronexp=18 8 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
-拼多多CK(m.pinduoduo.net) = type=http-request,requires-body=0,pattern=^https:\/\/m\.pinduoduo\.net\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
+拼多多打卡兜底 = type=cron,cronexp=18 12 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
+拼多多CK(m.pinduoduo.net) = type=http-request,requires-body=0,pattern=^https:\/\/m\.pinduoduo\.net\/(proxy\/api\/|tandy_vase),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 拼多多CK(api.pinduoduo.com) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
-拼多多CK(mobile.yangkeduo.com) = type=http-request,requires-body=0,pattern=^https:\/\/mobile\.yangkeduo\.com\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
+拼多多CK(mobile.yangkeduo.com) = type=http-request,requires-body=0,pattern=^https:\/\/mobile\.yangkeduo\.com\/(proxy\/api\/|[^?]*\.html),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 
 [MITM]
 hostname = %APPEND% m.pinduoduo.net, api.pinduoduo.com, mobile.yangkeduo.com
@@ -49,6 +61,8 @@ const PDD_PAGE_URL = "https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_p
 const PDD_MAX_COOKIES = 80;
 const PDD_MAX_COOKIE_VALUE = 2048;
 const PDD_TOKEN_NOTIFY_INTERVAL = 6 * 60 * 60 * 1000;
+const PDD_CK_AGE_WARN_MS = 20 * 24 * 60 * 60 * 1000;
+const PDD_CK_AGE_WARN_INTERVAL = 7 * 24 * 60 * 60 * 1000;
 const PDD_KEEP_COOKIES = { PDDAccessToken: 1, pdd_user_id: 1, pdd_user_uin: 1 };
 
 function pddLowerHeaders(headers) {
@@ -185,12 +199,14 @@ function pddCaptureRequest(req) {
     if (pddValidToken(hdrToken)) {
         if (hdrToken !== st.token) {
             st.token = hdrToken;
+            st.tokenCapturedAt = Date.now();
             st.cookies = st.cookies || {};
             st.cookies.PDDAccessToken = hdrToken;
             dirty = true;
         }
     } else if (!st.token && pddValidToken(web.PDDAccessToken)) {
         st.token = web.PDDAccessToken;
+        st.tokenCapturedAt = Date.now();
         dirty = true;
     }
 
@@ -243,7 +259,7 @@ function pddBuildCookie(st) {
     return pddCookieLine(map);
 }
 
-function pddPost(st, path, payload) {
+function pddPost(st, path, payload, opts) {
     const url = PDD_API_BASE + path + (path.indexOf("?") >= 0 ? "&" : "?") + "pdduid=" + encodeURIComponent(st.uid || "0");
     const headers = {
         "Accept": "application/json, text/plain, */*",
@@ -255,7 +271,7 @@ function pddPost(st, path, payload) {
         "Cookie": pddBuildCookie(st),
         "p-mode": "1"
     };
-    if (st.antiToken) headers["anti-token"] = st.antiToken;
+    if (st.antiToken && !(opts && opts.noAnti)) headers["anti-token"] = st.antiToken;
     return new Promise(function (resolve, reject) {
         $httpClient.post({ url: url, headers: headers, body: JSON.stringify(payload || {}), timeout: 15 },
             function (error, response, data) {
@@ -265,21 +281,72 @@ function pddPost(st, path, payload) {
                 }
                 let json = null;
                 try { json = JSON.parse(data || ""); } catch (e) { json = null; }
+                pddAbsorbSetCookie(st, response && response.headers);
                 resolve({ status: response && response.status, json: json });
             });
     });
 }
 
+// 服务端下发的新 Cookie 自动合并保存，实现滑动续期；不打印任何凭证值
+function pddAbsorbSetCookie(st, headers) {
+    if (!headers) return;
+    let raw = null;
+    Object.keys(headers).forEach(function (k) {
+        if (k.toLowerCase() === "set-cookie") raw = headers[k];
+    });
+    if (!raw) return;
+    const lines = Array.isArray(raw) ? raw : String(raw).split(/,(?=\s*[^;,=]+=)/);
+    const map = {};
+    lines.forEach(function (line) {
+        const pair = String(line).split(";")[0];
+        const idx = pair.indexOf("=");
+        if (idx <= 0) return;
+        const key = pair.slice(0, idx).trim();
+        const val = pair.slice(idx + 1).trim();
+        if (key && val && val !== "deleted") map[key] = val;
+    });
+    if (!Object.keys(map).length) return;
+    if (!st.cookies || typeof st.cookies !== "object") st.cookies = {};
+    let changed = pddMergeCookies(st.cookies, map);
+    if (pddValidToken(map.PDDAccessToken) && map.PDDAccessToken !== st.token) {
+        st.token = map.PDDAccessToken;
+        st.tokenCapturedAt = Date.now();
+        changed = true;
+        pddLog("服务端已下发新 CK，自动续期");
+    }
+    if (changed) {
+        st.updatedAt = Date.now();
+        pddSave(st);
+    }
+}
+
+function pddNotifyAuthFail(st) {
+    if (st.lastAuthNotifyDate === pddToday()) return;
+    st.lastAuthNotifyDate = pddToday();
+    pddSave(st);
+    pddNotify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+}
+
+function pddAgeWarnLine(st) {
+    const capturedAt = st.tokenCapturedAt || st.updatedAt || 0;
+    if (!capturedAt) return "";
+    const age = Date.now() - capturedAt;
+    if (age < PDD_CK_AGE_WARN_MS) return "";
+    if (Date.now() - (st.lastAgeWarnAt || 0) < PDD_CK_AGE_WARN_INTERVAL) return "";
+    st.lastAgeWarnAt = Date.now();
+    return "\nCK 已 " + Math.floor(age / 86400000) + " 天未刷新，建议打开一次拼多多自动更新";
+}
+
 // 仅查询类请求重试：网络错误或 5xx 时等 3 秒再试一次；签到请求不走这里，避免重复提交
-async function pddPostQuery(st, path, payload) {
+async function pddPostQuery(st, path, payload, opts) {
     try {
-        const res = await pddPost(st, path, payload);
+        const res = await pddPost(st, path, payload, opts);
         if (res.status >= 500) throw new Error("HTTP " + res.status);
         return res;
     } catch (e) {
         pddLog("查询失败（" + pddError(e) + "），3 秒后重试一次");
         await pddSleep(3000);
-        return pddPost(st, path, payload);
+        return pddPost(st, path, payload, opts);
     }
 }
 
@@ -393,8 +460,24 @@ async function pddCron() {
     }
     pddLog("index HTTP=" + indexRes.status + " code=" + pddRespCode(indexRes.json));
 
+    // anti-token 可能已过期并触发风控：去掉它重试一次，成功则清除旧值
+    if (st.antiToken && indexRes.json && indexRes.json.success === false && pddIsRisk(indexRes.json)) {
+        try {
+            const retry = await pddPost(st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true }, { noAnti: true });
+            if (retry.json && retry.json.success !== false && !pddIsAuthFail(retry.json)) {
+                pddLog("去掉过期 anti-token 后查询成功，已清除");
+                st.antiToken = "";
+                st.antiTokenAt = 0;
+                pddSave(st);
+                indexRes = retry;
+            }
+        } catch (e) {
+            pddLog("无 anti-token 重试失败：" + pddError(e));
+        }
+    }
+
     if (pddIsAuthFail(indexRes.json)) {
-        pddNotify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+        pddNotifyAuthFail(st);
         return;
     }
     if (!indexRes.json || indexRes.json.success === false || indexRes.status >= 400) {
@@ -408,12 +491,12 @@ async function pddCron() {
     pddLog("状态=" + before.state + "，btn=" + before.btn + "，今日status=" + before.status + "，积分=" + before.point + "，连续=" + before.days);
 
     if (before.state === "signed") {
-        pddNotify("今日已打卡", pddSummary(before) || "明日可继续打卡");
+        pddNotify("今日已打卡", (pddSummary(before) || "明日可继续打卡") + pddAgeWarnLine(st));
         pddMarkDone(st, "signed");
         return;
     }
     if (before.state === "draw") {
-        pddNotify("今日为打卡抽奖日", "已跳过，不自动抽奖" + (pddSummary(before) ? "\n" + pddSummary(before) : ""));
+        pddNotify("今日为打卡抽奖日", "已跳过，不自动抽奖" + (pddSummary(before) ? "\n" + pddSummary(before) : "") + pddAgeWarnLine(st));
         pddMarkDone(st, "draw");
         return;
     }
@@ -433,7 +516,7 @@ async function pddCron() {
     pddLog("manual_sign HTTP=" + signRes.status + " code=" + pddRespCode(signRes.json));
 
     if (pddIsAuthFail(signRes.json)) {
-        pddNotify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+        pddNotifyAuthFail(st);
         return;
     }
     if (!signRes.json || signRes.json.success === false || signRes.status >= 400) {
@@ -468,7 +551,7 @@ async function pddCron() {
         lines.push("积分：" + after.point);
     }
     if (after.days !== null && after.days !== undefined) lines.push("连续打卡：" + after.days + " 天");
-    pddNotify("拼多多打卡成功", lines.join("\n") || "打卡完成");
+    pddNotify("拼多多打卡成功", (lines.join("\n") || "打卡完成") + pddAgeWarnLine(st));
     pddMarkDone(st, "signed");
 }
 
