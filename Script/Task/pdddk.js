@@ -7,7 +7,6 @@
 用法: 装 PDD-AutoSign 模块（或签到合集 + GetCookie），打开拼多多一次抓 CK，
 每天 08:18/12:18 自动打卡，抽奖日不抽。CK 失效或久未刷新会通知，
 临时开启 GetCookie 打开拼多多重抓即可。
-
 */
 
 const PDD_STATE_KEY = "pdd_surge_state_v1";
