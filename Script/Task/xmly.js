@@ -3,7 +3,7 @@
 来源: yml2213、chavyleung 的喜马拉雅签到；青龙版参考 lzwme/ql-scripts
 参考: https://github.com/lzwme/ql-scripts/blob/main/ql_xmlySign.ts
 适配: MartinsKing
-版本: v1.0.1（2026-12-20）
+版本: v1.0.2（2026-12-20）
 
 用法: 装 ximalaya-AutoSign 模块（或签到合集 + GetCookie），后台退出后
 重开喜马拉雅抓 CK，每天 08:35 自动签到并做看视频/看广告任务。CK 失效
@@ -204,7 +204,7 @@ async function fetchActivity(act) {
 
 // 领取奖励：status 0 领取成功 / 1 已领取 / -1 未完成 / -2 任务不存在
 async function drawAward(task) {
-  const r = await postJson(task.base + "/drawTaskAward", { aid: task.aid, taskId: task.id });
+  const r = await postJson(task.base + "/drawTaskAward" + LIST_QUERY, { aid: task.aid, taskId: task.id });
   const status = r.json && r.json.ret === 0 && r.json.data ? r.json.data.status : null;
   if (status === 0 || status === 1) { log("领取任务 " + task.id + "(" + task.title + ") 成功"); return true; }
   log("领取任务 " + task.id + "(" + task.title + ") 失败 status=" + status +
@@ -218,14 +218,14 @@ async function doVideoTask(task) {
   if (task.status === 1) { await drawAward(task); return task.condition; }
   let done = Math.min(task.progress, task.condition);
   while (done < task.condition) {
-    const tokenRes = await postJson(task.base + "/genTaskToken", { aid: task.aid, taskId: task.id });
+    const tokenRes = await postJson(task.base + "/genTaskToken" + LIST_QUERY, { aid: task.aid, taskId: task.id });
     const token = tokenRes.json && tokenRes.json.ret === 0 && tokenRes.json.data && tokenRes.json.data.token;
     if (!token) {
       log("任务 " + task.id + "(" + task.title + ") 取 token 失败 ret=" +
         (tokenRes.json && tokenRes.json.ret) + " " + msgOf(tokenRes));
       break;
     }
-    const r = await postJson(task.base + "/incrTaskProgress",
+    const r = await postJson(task.base + "/incrTaskProgress" + LIST_QUERY,
       { aid: task.aid, taskId: task.id, token, progress: 1 });
     const status = r.json && r.json.ret === 0 && r.json.data ? r.json.data.status : null;
     if (status === 0) {
@@ -276,7 +276,7 @@ async function dailyChallenge(before) {
 // ---------- 主流程 ----------
 
 async function main() {
-  log("版本 v1.0.1");
+  log("版本 v1.0.2");
   const headers = loadJson(HEADERS_KEY);
   capturedHeaders = headers;
   cookie = headerOf(headers, "cookie");
