@@ -8,12 +8,6 @@
 每天 08:18/12:18 自动打卡，抽奖日不抽。CK 失效或久未刷新会通知，
 临时开启 GetCookie 打开拼多多重抓即可。
 
-[Script]
-拼多多打卡 = type=cron,cronexp=18 8,12 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
-拼多多CK(App) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
-
-[MITM]
-hostname = %APPEND% api.pinduoduo.com
 */
 
 const PDD_STATE_KEY = "pdd_surge_state_v1";
@@ -107,7 +101,7 @@ function pddCaptureRequest(req) {
     const cookieMap = pddParseCookie(headers.cookie);
     const hdrToken = (headers.accesstoken || "").trim();
     const anti = (headers["anti-token"] || "").trim();
-    // 无任何凭证相关请求头时直接放行，不触碰持久化存储，降低 MITM 唤醒成本
+    // 无凭证直接放行
     if (!Object.keys(cookieMap).length && !pddValidToken(hdrToken) && anti.length < 20) return;
 
     const st = pddLoad();
@@ -119,7 +113,7 @@ function pddCaptureRequest(req) {
     const uidCandidate = (uidMatch && uidMatch[1] !== "0" ? uidMatch[1] : "") ||
         (cookieMap.pdd_user_id && cookieMap.pdd_user_id !== "0" ? cookieMap.pdd_user_id : "") ||
         (webBefore.pdd_user_id && webBefore.pdd_user_id !== "0" ? webBefore.pdd_user_id : "");
-    // 换号：清掉旧账号的凭证与记录，避免两个账号的 Cookie 合并串扰
+    // 换号清旧凭证
     if (st.uid && uidCandidate && uidCandidate !== st.uid) {
         pddLog("检测到账号切换，清空旧账号凭证");
         st.cookies = {};
@@ -133,7 +127,7 @@ function pddCaptureRequest(req) {
         dirty = true;
     }
     if (!st.cookies || typeof st.cookies !== "object") st.cookies = {};
-    // 清理旧版无用存储（整包网页 Cookie 与 apiCookies 均不再保留）
+    // 清理旧版无用存储
     if (st.apiCookies) { delete st.apiCookies; dirty = true; }
     Object.keys(st.cookies).forEach(function (k) {
         if (k !== "PDDAccessToken") { delete st.cookies[k]; dirty = true; }
@@ -222,7 +216,7 @@ function pddPost(st, path, payload, opts) {
     });
 }
 
-// 服务端下发的新 Cookie 自动合并保存，实现滑动续期；不打印任何凭证值
+// 合并服务端新 Cookie（滑动续期）
 function pddAbsorbSetCookie(st, headers) {
     if (!headers) return;
     let raw = null;
@@ -272,7 +266,7 @@ function pddAgeWarnLine(st) {
     return " · CK 已 " + Math.floor(age / 86400000) + " 天未刷新";
 }
 
-// 仅查询类请求重试：网络错误或 5xx 时等 3 秒再试一次；签到请求不走这里，避免重复提交
+// 查询请求失败重试一次；签到不重试
 async function pddPostQuery(st, path, payload, opts) {
     try {
         const res = await pddPost(st, path, payload, opts);
@@ -394,7 +388,7 @@ async function pddCron() {
     }
     pddLog("index HTTP=" + indexRes.status + " code=" + pddRespCode(indexRes.json));
 
-    // anti-token 可能已过期并触发风控：去掉它重试一次，成功则清除旧值
+    // anti-token 过期触发风控时去掉重试
     if (st.antiToken && indexRes.json && indexRes.json.success === false && pddIsRisk(indexRes.json)) {
         try {
             const retry = await pddPost(st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true }, { noAnti: true });
