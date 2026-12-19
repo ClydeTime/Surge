@@ -9,214 +9,170 @@
 临时开启 GetCookie 打开拼多多重抓即可。
 */
 
-const PDD_STATE_KEY = "pdd_surge_state_v1";
-const PDD_API_BASE = "https://m.pinduoduo.net/proxy/api/api";
-const PDD_DEFAULT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Model/iPhone15,3 phh_ios_version/8.35.0 phh_ios_build/202612071710 pversion/0";
-const PDD_PAGE_URL = "https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing&_pdd_fs=1&_pdd_tc=ffffff&_pdd_sbs=1&access_from=home&anchor_module=point_sign_module";
-const PDD_TOKEN_NOTIFY_INTERVAL = 6 * 60 * 60 * 1000;
-const PDD_CK_AGE_WARN_MS = 20 * 24 * 60 * 60 * 1000;
-const PDD_CK_AGE_WARN_INTERVAL = 7 * 24 * 60 * 60 * 1000;
+const STATE_KEY = "pdd_surge_state_v1";
+const API_BASE = "https://m.pinduoduo.net/proxy/api/api";
+const INDEX_PATH = "/brand-burberry/bybt_point/index";
+const SIGN_PATH = "/brand-burberry/bybt_point/manual_sign";
+const PAGE_URL = "https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing&_pdd_fs=1&_pdd_tc=ffffff&_pdd_sbs=1&access_from=home&anchor_module=point_sign_module";
+const USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Model/iPhone15,3 phh_ios_version/8.35.0 phh_ios_build/202612071710 pversion/0";
+const TOKEN_NOTIFY_INTERVAL = 6 * 60 * 60 * 1000;      // CK 更新通知最密 6 小时一次
+const CK_AGE_WARN_AFTER = 20 * 24 * 60 * 60 * 1000;   // CK 超 20 天未刷新提醒
+const CK_AGE_WARN_INTERVAL = 7 * 24 * 60 * 60 * 1000;  // 提醒最密 7 天一次
 
-function pddLowerHeaders(headers) {
-    const map = {};
-    const src = headers || {};
-    Object.keys(src).forEach(function (key) {
-        map[key.toLowerCase()] = String(src[key] || "");
-    });
-    return map;
-}
+// ---------- 基础工具 ----------
 
-function pddLoad() {
+function loadState() {
     try {
-        const obj = JSON.parse($persistentStore.read(PDD_STATE_KEY) || "{}");
+        const obj = JSON.parse($persistentStore.read(STATE_KEY) || "{}");
         return obj && typeof obj === "object" ? obj : {};
     } catch (e) {
         return {};
     }
 }
 
-function pddSave(state) {
-    $persistentStore.write(JSON.stringify(state), PDD_STATE_KEY);
+function saveState(st) {
+    $persistentStore.write(JSON.stringify(st), STATE_KEY);
 }
 
-function pddNotify(title, body) {
+function notify(title, body) {
     $notification.post(title, "", body || "");
 }
 
-function pddLog(text) {
+function log(text) {
     console.log("[拼多多打卡] " + text);
 }
 
-function pddError(err) {
+function errText(err) {
     return (err && (err.message || err.error)) || String(err || "未知错误");
 }
 
-function pddSleep(ms) {
+function sleep(ms) {
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
 
-function pddParseCookie(str) {
+function today() {
+    const d = new Date();
+    const pad = function (n) { return String(n).padStart(2, "0"); };
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+
+function numOr(val, fallback) {
+    const n = Number(val);
+    return isFinite(n) ? n : fallback;
+}
+
+function numOrNull(val) {
+    return val === undefined || val === null || val === "" || !isFinite(Number(val)) ? null : Number(val);
+}
+
+function validToken(token) {
+    return !!token && token.length >= 8 && token !== "null" && token !== "undefined";
+}
+
+// 请求头名统一小写，方便取值
+function lowerHeaders(headers) {
+    const map = {};
+    Object.keys(headers || {}).forEach(function (key) {
+        map[key.toLowerCase()] = String(headers[key] || "");
+    });
+    return map;
+}
+
+// 只取登录相关的三项，其余 Cookie 不保存
+function parseCookie(str) {
     const map = {};
     String(str || "").split(";").forEach(function (part) {
         const idx = part.indexOf("=");
         if (idx <= 0) return;
         const key = part.slice(0, idx).trim();
-        const val = part.slice(idx + 1).trim();
-        if (key === "pdd_user_id" || key === "pdd_user_uin" || key === "PDDAccessToken") map[key] = val;
+        if (key === "pdd_user_id" || key === "pdd_user_uin" || key === "PDDAccessToken") {
+            map[key] = part.slice(idx + 1).trim();
+        }
     });
     return map;
 }
 
-function pddCookieLine(map) {
-    return Object.keys(map || {}).filter(function (k) { return map[k] !== undefined && map[k] !== ""; })
-        .map(function (k) { return k + "=" + map[k]; }).join("; ");
-}
+// ---------- CK 抓取（http-request） ----------
 
-function pddMergeCookies(dst, src) {
-    let changed = false;
-    Object.keys(src || {}).forEach(function (key) {
-        const val = String(src[key] === undefined ? "" : src[key]);
-        if (!val) return;
-        if (String(dst[key] === undefined ? "" : dst[key]) !== val) {
-            dst[key] = val;
-            changed = true;
-        }
-    });
-    return changed;
-}
-
-function pddNum(val, fallback) {
-    const n = Number(val);
-    return isFinite(n) ? n : fallback;
-}
-
-function pddValidToken(token) {
-    return !!token && token.length >= 8 && token !== "null" && token !== "undefined";
-}
-
-function pddCaptureRequest(req) {
-    const url = String((req && req.url) || "");
-    const headers = pddLowerHeaders(req && req.headers);
-    const cookieMap = pddParseCookie(headers.cookie);
+function captureRequest(req) {
+    const headers = lowerHeaders(req && req.headers);
+    const cookie = parseCookie(headers.cookie);
     const hdrToken = (headers.accesstoken || "").trim();
     const anti = (headers["anti-token"] || "").trim();
-    // 无凭证直接放行
-    if (!Object.keys(cookieMap).length && !pddValidToken(hdrToken) && anti.length < 20) return;
+    if (!Object.keys(cookie).length && !validToken(hdrToken) && anti.length < 20) return; // 无凭证直接放行
 
-    const st = pddLoad();
+    const st = loadState();
     let dirty = false;
-    let oldToken = st.token || "";
+    const set = function (key, val) {
+        if (val && st[key] !== val) { st[key] = val; dirty = true; }
+    };
 
-    const uidMatch = url.match(/[?&]pdduid=(\d+)/);
-    const webBefore = st.cookies || {};
-    const uidCandidate = (uidMatch && uidMatch[1] !== "0" ? uidMatch[1] : "") ||
-        (cookieMap.pdd_user_id && cookieMap.pdd_user_id !== "0" ? cookieMap.pdd_user_id : "") ||
-        (webBefore.pdd_user_id && webBefore.pdd_user_id !== "0" ? webBefore.pdd_user_id : "");
-    // 换号清旧凭证
-    if (st.uid && uidCandidate && uidCandidate !== st.uid) {
-        pddLog("检测到账号切换，清空旧账号凭证");
-        st.cookies = {};
-        st.token = "";
-        st.antiToken = "";
+    // 账号 ID：URL 参数优先，其次 Cookie
+    const uidMatch = String((req && req.url) || "").match(/[?&]pdduid=(\d+)/);
+    const uid = (uidMatch && uidMatch[1] !== "0" && uidMatch[1]) ||
+        (cookie.pdd_user_id && cookie.pdd_user_id !== "0" && cookie.pdd_user_id) || "";
+
+    // 换号：旧账号的凭证和记录全部清掉，避免串扰
+    if (st.uid && uid && uid !== st.uid) {
+        log("检测到账号切换，清空旧账号凭证");
+        ["token", "uin", "antiToken", "lastRunDate", "lastResult", "lastRunUid", "lastAuthNotifyDate"]
+            .forEach(function (k) { st[k] = ""; });
+        st.tokenCapturedAt = 0;
         st.antiTokenAt = 0;
-        st.lastRunDate = "";
-        st.lastResult = "";
-        st.lastRunUid = "";
-        oldToken = "";
+        st.lastTokenNotifyAt = 0;
+        st.lastAgeWarnAt = 0;
         dirty = true;
     }
-    if (!st.cookies || typeof st.cookies !== "object") st.cookies = {};
-    // 清理旧版无用存储
-    if (st.apiCookies) { delete st.apiCookies; dirty = true; }
-    Object.keys(st.cookies).forEach(function (k) {
-        if (k !== "PDDAccessToken") { delete st.cookies[k]; dirty = true; }
-    });
-    if (st.ua) { delete st.ua; dirty = true; }
-    if (st.pageUrl) { delete st.pageUrl; dirty = true; }
 
-    if (pddValidToken(hdrToken)) {
-        if (hdrToken !== st.token) {
-            st.token = hdrToken;
-            st.tokenCapturedAt = Date.now();
-            st.cookies = st.cookies || {};
-            st.cookies.PDDAccessToken = hdrToken;
-            dirty = true;
-        }
-    } else if (!st.token && pddValidToken(cookieMap.PDDAccessToken)) {
-        st.token = cookieMap.PDDAccessToken;
-        st.cookies.PDDAccessToken = cookieMap.PDDAccessToken;
+    // 清理旧版遗留字段
+    ["cookies", "apiCookies", "ua", "pageUrl"].forEach(function (k) {
+        if (st[k] !== undefined) { delete st[k]; dirty = true; }
+    });
+
+    // token：accesstoken 头优先，Cookie 兜底
+    const oldToken = st.token || "";
+    const newToken = validToken(hdrToken) ? hdrToken :
+        (validToken(cookie.PDDAccessToken) ? cookie.PDDAccessToken : "");
+    if (newToken && newToken !== st.token) {
+        st.token = newToken;
         st.tokenCapturedAt = Date.now();
         dirty = true;
     }
 
-    if (uidCandidate && uidCandidate !== "0" && uidCandidate !== st.uid) {
-        st.uid = uidCandidate;
-        dirty = true;
-    }
-    if (cookieMap.pdd_user_uin && cookieMap.pdd_user_uin !== st.uin) {
-        st.uin = cookieMap.pdd_user_uin;
-        dirty = true;
-    }
-    if (anti && anti.length >= 20 && anti !== st.antiToken) {
+    set("uid", uid);
+    set("uin", cookie.pdd_user_uin);
+    if (anti.length >= 20 && anti !== st.antiToken) {
         st.antiToken = anti;
         st.antiTokenAt = Date.now();
         dirty = true;
     }
 
-    const tokenChanged = !!(st.token && st.token !== oldToken);
     if (!dirty) return;
     st.updatedAt = Date.now();
-    if (tokenChanged) {
-        const now = Date.now();
-        const firstCapture = !oldToken;
-        if (firstCapture || now - (st.lastTokenNotifyAt || 0) >= PDD_TOKEN_NOTIFY_INTERVAL) {
-            st.lastTokenNotifyAt = now;
-            pddNotify(firstCapture ? "拼多多 CK 获取成功" : "拼多多 CK 已更新",
-                firstCapture ? "每日 08:18 自动打卡" : "");
+    if (st.token && st.token !== oldToken) {
+        const first = !oldToken;
+        if (first || Date.now() - (st.lastTokenNotifyAt || 0) >= TOKEN_NOTIFY_INTERVAL) {
+            st.lastTokenNotifyAt = Date.now();
+            notify(first ? "拼多多 CK 获取成功" : "拼多多 CK 已更新",
+                first ? "每日 08:18 自动打卡" : "");
         }
-        pddLog("CK 已" + (firstCapture ? "获取" : "更新") + "，anti-token=" + (st.antiToken ? "有" : "无"));
+        log("CK 已" + (first ? "获取" : "更新") + "，anti-token=" + (st.antiToken ? "有" : "无"));
     }
-    pddSave(st);
+    saveState(st);
 }
 
-function pddBuildCookie(st) {
-    const map = Object.assign({}, st.cookies || {});
-    if (st.token) map.PDDAccessToken = st.token;
-    if (st.uid) map.pdd_user_id = st.uid;
-    if (st.uin) map.pdd_user_uin = st.uin;
-    return pddCookieLine(map);
+// ---------- 打卡请求 ----------
+
+function buildCookie(st) {
+    const parts = [];
+    if (st.token) parts.push("PDDAccessToken=" + st.token);
+    if (st.uid) parts.push("pdd_user_id=" + st.uid);
+    if (st.uin) parts.push("pdd_user_uin=" + st.uin);
+    return parts.join("; ");
 }
 
-function pddPost(st, path, payload, opts) {
-    const url = PDD_API_BASE + path + (path.indexOf("?") >= 0 ? "&" : "?") + "pdduid=" + encodeURIComponent(st.uid || "0");
-    const headers = {
-        "Accept": "application/json, text/plain, */*",
-        "Accept-Language": "zh-CN,zh-Hans;q=0.9",
-        "Content-Type": "application/json;charset=UTF-8",
-        "Origin": "https://m.pinduoduo.net",
-        "Referer": PDD_PAGE_URL,
-        "User-Agent": PDD_DEFAULT_UA,
-        "Cookie": pddBuildCookie(st),
-        "p-mode": "1"
-    };
-    if (st.antiToken && !(opts && opts.noAnti)) headers["anti-token"] = st.antiToken;
-    return new Promise(function (resolve, reject) {
-        $httpClient.post({ url: url, headers: headers, body: JSON.stringify(payload || {}), timeout: 15 },
-            function (error, response, data) {
-                if (error) {
-                    reject(new Error(pddError(error)));
-                    return;
-                }
-                let json = null;
-                try { json = JSON.parse(data || ""); } catch (e) { json = null; }
-                pddAbsorbSetCookie(st, response && response.headers);
-                resolve({ status: response && response.status, json: json });
-            });
-    });
-}
-
-// 合并服务端新 Cookie（滑动续期）
-function pddAbsorbSetCookie(st, headers) {
+// 服务端下发新 token 时自动续期，其余 Set-Cookie 不保存
+function absorbSetCookie(st, headers) {
     if (!headers) return;
     let raw = null;
     Object.keys(headers).forEach(function (k) {
@@ -224,283 +180,290 @@ function pddAbsorbSetCookie(st, headers) {
     });
     if (!raw) return;
     const lines = Array.isArray(raw) ? raw : String(raw).split(/,(?=\s*[^;,=]+=)/);
-    const map = {};
     lines.forEach(function (line) {
         const pair = String(line).split(";")[0];
         const idx = pair.indexOf("=");
-        if (idx <= 0) return;
-        const key = pair.slice(0, idx).trim();
+        if (idx <= 0 || pair.slice(0, idx).trim() !== "PDDAccessToken") return;
         const val = pair.slice(idx + 1).trim();
-        if (key && val && val !== "deleted") map[key] = val;
+        if (validToken(val) && val !== st.token) {
+            st.token = val;
+            st.tokenCapturedAt = Date.now();
+            st.updatedAt = Date.now();
+            saveState(st);
+            log("服务端已下发新 CK，自动续期");
+        }
     });
-    if (!Object.keys(map).length) return;
-    if (!st.cookies || typeof st.cookies !== "object") st.cookies = {};
-    let changed = pddMergeCookies(st.cookies, map);
-    if (pddValidToken(map.PDDAccessToken) && map.PDDAccessToken !== st.token) {
-        st.token = map.PDDAccessToken;
-        st.tokenCapturedAt = Date.now();
-        changed = true;
-        pddLog("服务端已下发新 CK，自动续期");
-    }
-    if (changed) {
-        st.updatedAt = Date.now();
-        pddSave(st);
-    }
 }
 
-function pddNotifyAuthFail(st) {
-    if (st.lastAuthNotifyDate === pddToday()) return;
-    st.lastAuthNotifyDate = pddToday();
-    pddSave(st);
-    pddNotify("拼多多 CK 已失效", "开启 GetCookie 后打开拼多多重抓");
+function post(st, path, payload, noAnti) {
+    const headers = {
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "zh-CN,zh-Hans;q=0.9",
+        "Content-Type": "application/json;charset=UTF-8",
+        "Origin": "https://m.pinduoduo.net",
+        "Referer": PAGE_URL,
+        "User-Agent": USER_AGENT,
+        "Cookie": buildCookie(st),
+        "p-mode": "1"
+    };
+    if (st.antiToken && !noAnti) headers["anti-token"] = st.antiToken;
+    const url = API_BASE + path + "?pdduid=" + encodeURIComponent(st.uid || "0");
+    return new Promise(function (resolve, reject) {
+        $httpClient.post({ url: url, headers: headers, body: JSON.stringify(payload || {}), timeout: 15 },
+            function (error, response, data) {
+                if (error) return reject(new Error(errText(error)));
+                let json = null;
+                try { json = JSON.parse(data || ""); } catch (e) { /* 非 JSON 响应按失败处理 */ }
+                absorbSetCookie(st, response && response.headers);
+                resolve({ status: response && response.status, json: json });
+            });
+    });
 }
 
-function pddAgeWarnLine(st) {
-    const capturedAt = st.tokenCapturedAt || st.updatedAt || 0;
-    if (!capturedAt) return "";
-    const age = Date.now() - capturedAt;
-    if (age < PDD_CK_AGE_WARN_MS) return "";
-    if (Date.now() - (st.lastAgeWarnAt || 0) < PDD_CK_AGE_WARN_INTERVAL) return "";
-    st.lastAgeWarnAt = Date.now();
-    return " · CK 已 " + Math.floor(age / 86400000) + " 天未刷新";
-}
-
-// 查询请求失败重试一次；签到不重试
-async function pddPostQuery(st, path, payload, opts) {
+// 查询类请求失败重试一次；签到请求不重试，避免重复提交
+async function postQuery(st, path, payload) {
     try {
-        const res = await pddPost(st, path, payload, opts);
+        const res = await post(st, path, payload);
         if (res.status >= 500) throw new Error("HTTP " + res.status);
         return res;
     } catch (e) {
-        pddLog("查询失败（" + pddError(e) + "），3 秒后重试一次");
-        await pddSleep(3000);
-        return pddPost(st, path, payload, opts);
+        log("查询失败（" + errText(e) + "），3 秒后重试一次");
+        await sleep(3000);
+        return post(st, path, payload);
     }
 }
 
-function pddRespCode(json) {
+function queryIndex(st) {
+    return postQuery(st, INDEX_PATH, { access_from: "home", isPostRisk: true });
+}
+
+// ---------- 响应解析 ----------
+
+function respCode(json) {
     if (!json || typeof json !== "object") return null;
-    if (json.error_code !== undefined && json.error_code !== null) return pddNum(json.error_code, null);
-    if (json.errorCode !== undefined && json.errorCode !== null) return pddNum(json.errorCode, null);
+    if (json.error_code !== undefined && json.error_code !== null) return numOr(json.error_code, null);
+    if (json.errorCode !== undefined && json.errorCode !== null) return numOr(json.errorCode, null);
     return null;
 }
 
-function pddRespMsg(json) {
+function respMsg(json) {
     if (!json || typeof json !== "object") return "";
     return String(json.error_msg || json.errorMsg || json.message || json.toast || "");
 }
 
-function pddIsAuthFail(json) {
-    const code = pddRespCode(json);
+function isAuthFail(json) {
+    const code = respCode(json);
     return code === 40001 || code === 40003 || code === 43058;
 }
 
-function pddIsRisk(json) {
-    const code = pddRespCode(json);
-    const msg = pddRespMsg(json);
-    return code === 54001 || code === 54002 || code === 54003 || code === 43042 || code === 10018 || /风控|验证|拦截|频繁|异常|anti/i.test(msg);
+function isRisk(json) {
+    const code = respCode(json);
+    return code === 54001 || code === 54002 || code === 54003 || code === 43042 || code === 10018 ||
+        /风控|验证|拦截|频繁|异常|anti/i.test(respMsg(json));
 }
 
-function pddAnalyzeIndex(json) {
+function isFailed(res) {
+    return !res.json || res.json.success === false || res.status >= 400;
+}
+
+function notifyFail(res) {
+    const code = respCode(res.json);
+    const msg = respMsg(res.json) || ("HTTP " + res.status);
+    notify(isRisk(res.json) ? "拼多多打卡被风控" : "拼多多打卡失败",
+        (code !== null ? code + " " : "") + msg);
+}
+
+// CK 失效通知每天最多一次
+function notifyAuthFail(st) {
+    if (st.lastAuthNotifyDate === today()) return;
+    st.lastAuthNotifyDate = today();
+    saveState(st);
+    notify("拼多多 CK 已失效", "开启 GetCookie 后打开拼多多重抓");
+}
+
+// CK 久未刷新时附在成功通知后面提醒（调用方随后会保存状态）
+function ageWarnSuffix(st) {
+    const capturedAt = st.tokenCapturedAt || 0;
+    if (!capturedAt) return "";
+    const age = Date.now() - capturedAt;
+    if (age < CK_AGE_WARN_AFTER) return "";
+    if (Date.now() - (st.lastAgeWarnAt || 0) < CK_AGE_WARN_INTERVAL) return "";
+    st.lastAgeWarnAt = Date.now();
+    return " · CK 已 " + Math.floor(age / 86400000) + " 天未刷新";
+}
+
+// 解析打卡页状态：can 可打卡 / signed 已打卡 / draw 抽奖日 / notSign 未开始 / unknown 未知
+function analyzeIndex(json) {
     const root = (json && (json.result || json.data)) || {};
     const signIn = root.signIn || root.sign_in || {};
     const rawList = signIn.sevenSignItemList || signIn.seven_sign_item_list || [];
     const list = Array.isArray(rawList) ? rawList : [];
-    const btn = signIn.signBtnStatus !== undefined ? pddNum(signIn.signBtnStatus, -1) : pddNum(signIn.sign_btn_status, -1);
-    let today = null;
-    for (let i = 0; i < list.length; i++) {
-        const it = list[i];
-        if (it && (it.todayItem === true || it.today_item === true)) { today = it; break; }
-    }
-    if (!today) {
-        for (let i = 0; i < list.length; i++) {
-            const it = list[i];
-            if (it && (pddNum(it.status, -1) === 0 || pddNum(it.status, -1) === 3)) { today = it; break; }
-        }
-    }
-    const status = today ? pddNum(today.status, -1) : -1;
-    const isDraw = !!(today && (today.isDraw === true || today.is_draw === true));
+    const btn = numOr(signIn.signBtnStatus !== undefined ? signIn.signBtnStatus : signIn.sign_btn_status, -1);
+
+    // 今日项：优先 todayItem 标记，其次可打卡项（status=0），最后已打卡项（status=3）
+    let item = null;
+    const find = function (pred) {
+        for (let i = 0; i < list.length; i++) if (list[i] && pred(list[i])) return list[i];
+        return null;
+    };
+    item = find(function (it) { return it.todayItem === true || it.today_item === true; }) ||
+        find(function (it) { return numOr(it.status, -1) === 0; }) ||
+        find(function (it) { return numOr(it.status, -1) === 3; });
+
+    const status = item ? numOr(item.status, -1) : -1;
+    const isDraw = !!(item && (item.isDraw === true || item.is_draw === true));
     let state = "unknown";
     if (isDraw) state = "draw";
-    else if (today && status === 0) state = "can";
-    else if (today && (status === 1 || status === 3)) state = "signed";
-    else if (!today && btn === 0) state = "can";
-    else if (!today && btn > 0) state = "signed";
+    else if (item && status === 0) state = "can";
+    else if (item && (status === 1 || status === 3)) state = "signed";
     else if (status === 4) state = "notSign";
-    const daysRaw = signIn.signInStatus !== undefined ? signIn.signInStatus : signIn.sign_in_status;
-    const days = daysRaw !== undefined && daysRaw !== null && daysRaw !== "" && isFinite(Number(daysRaw)) ? Number(daysRaw) : null;
-    const pointRaw = root.point !== undefined ? root.point : root.userPoint;
-    const point = pointRaw !== undefined && pointRaw !== null && pointRaw !== "" && isFinite(Number(pointRaw)) ? Number(pointRaw) : null;
+    else if (!item && btn === 0) state = "can";
+    else if (!item && btn > 0) state = "signed";
+
     return {
         state: state,
         status: status,
         btn: btn,
-        isDraw: isDraw,
-        days: days,
-        point: point,
+        days: numOrNull(signIn.signInStatus !== undefined ? signIn.signInStatus : signIn.sign_in_status),
+        point: numOrNull(root.point !== undefined ? root.point : root.userPoint),
         hasSignModule: !!(root.signIn || root.sign_in)
     };
 }
 
-function pddSummary(info) {
+function summary(info) {
     const parts = [];
-    if (info && info.point !== null && info.point !== undefined) parts.push("积分 " + info.point);
-    if (info && info.days !== null && info.days !== undefined) parts.push("连签 " + info.days + " 天");
+    if (info.point !== null) parts.push("积分 " + info.point);
+    if (info.days !== null) parts.push("连签 " + info.days + " 天");
     return parts.join(" · ");
 }
 
-function pddToday() {
-    const d = new Date();
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-}
-
-function pddMarkDone(st, result) {
-    st.lastRunDate = pddToday();
+function markDone(st, result) {
+    st.lastRunDate = today();
     st.lastResult = result;
     st.lastRunUid = st.uid || "";
-    pddSave(st);
+    saveState(st);
 }
 
-async function pddCron() {
-    const st = pddLoad();
-    if (!st.token && !st.uid) {
-        pddNotify("拼多多未获取到 CK", "开启 GetCookie 后打开拼多多抓一次");
-        return;
-    }
-    if (!st.token || !st.uid) {
-        pddNotify("拼多多 CK 不完整", "开启 GetCookie 后打开拼多多重抓");
-        return;
-    }
-    if (st.lastRunDate === pddToday() && st.lastRunUid === st.uid &&
+// ---------- 定时打卡（cron） ----------
+
+async function cron() {
+    const st = loadState();
+    if (!st.token && !st.uid) return notify("拼多多未获取到 CK", "开启 GetCookie 后打开拼多多抓一次");
+    if (!st.token || !st.uid) return notify("拼多多 CK 不完整", "开启 GetCookie 后打开拼多多重抓");
+    // 当日已处理过则不再请求（12:18 兜底和手动重跑都会走到这里）
+    if (st.lastRunDate === today() && st.lastRunUid === st.uid &&
         (st.lastResult === "signed" || st.lastResult === "draw")) {
-        pddNotify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", "");
-        return;
+        return notify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", "");
     }
-    pddLog("开始打卡");
+    log("开始打卡");
 
     let indexRes;
     try {
-        indexRes = await pddPostQuery(st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true });
+        indexRes = await queryIndex(st);
     } catch (e) {
-        pddNotify("拼多多打卡失败", pddError(e));
-        return;
+        return notify("拼多多打卡失败", errText(e));
     }
-    pddLog("index HTTP=" + indexRes.status + " code=" + pddRespCode(indexRes.json));
+    log("index HTTP=" + indexRes.status + " code=" + respCode(indexRes.json));
 
-    // anti-token 过期触发风控时去掉重试
-    if (st.antiToken && indexRes.json && indexRes.json.success === false && pddIsRisk(indexRes.json)) {
+    // anti-token 过期触发风控时，去掉它重试一次，成功则清除旧值
+    if (st.antiToken && indexRes.json && indexRes.json.success === false && isRisk(indexRes.json)) {
         try {
-            const retry = await pddPost(st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true }, { noAnti: true });
-            if (retry.json && retry.json.success !== false && !pddIsAuthFail(retry.json)) {
-                pddLog("去掉过期 anti-token 后查询成功，已清除");
+            const retry = await post(st, INDEX_PATH, { access_from: "home", isPostRisk: true }, true);
+            if (!isFailed(retry) && !isAuthFail(retry.json)) {
+                log("去掉过期 anti-token 后查询成功，已清除");
                 st.antiToken = "";
                 st.antiTokenAt = 0;
-                pddSave(st);
+                saveState(st);
                 indexRes = retry;
             }
         } catch (e) {
-            pddLog("无 anti-token 重试失败：" + pddError(e));
+            log("无 anti-token 重试失败：" + errText(e));
         }
     }
 
-    if (pddIsAuthFail(indexRes.json)) {
-        pddNotifyAuthFail(st);
-        return;
-    }
-    if (!indexRes.json || indexRes.json.success === false || indexRes.status >= 400) {
-        const msg = pddRespMsg(indexRes.json) || ("HTTP " + indexRes.status);
-        const code = pddRespCode(indexRes.json);
-        pddNotify(pddIsRisk(indexRes.json) ? "拼多多打卡被风控" : "拼多多打卡失败", (code !== null ? code + " " : "") + msg);
-        return;
-    }
+    if (isAuthFail(indexRes.json)) return notifyAuthFail(st);
+    if (isFailed(indexRes)) return notifyFail(indexRes);
 
-    const before = pddAnalyzeIndex(indexRes.json);
-    pddLog("状态=" + before.state + "，btn=" + before.btn + "，今日status=" + before.status + "，积分=" + before.point + "，连续=" + before.days);
+    const before = analyzeIndex(indexRes.json);
+    log("状态=" + before.state + "，btn=" + before.btn + "，今日status=" + before.status +
+        "，积分=" + before.point + "，连续=" + before.days);
 
     if (before.state === "signed") {
-        pddNotify("拼多多今日已打卡", pddSummary(before) + pddAgeWarnLine(st));
-        pddMarkDone(st, "signed");
-        return;
+        notify("拼多多今日已打卡", summary(before) + ageWarnSuffix(st));
+        return markDone(st, "signed");
     }
     if (before.state === "draw") {
-        pddNotify("拼多多今日抽奖日", "未自动抽奖" + (pddSummary(before) ? " · " + pddSummary(before) : "") + pddAgeWarnLine(st));
-        pddMarkDone(st, "draw");
-        return;
+        const s = summary(before);
+        notify("拼多多今日抽奖日", "未自动抽奖" + (s ? " · " + s : "") + ageWarnSuffix(st));
+        return markDone(st, "draw");
     }
     if (before.state !== "can") {
-        pddNotify("拼多多今日暂不可打卡", (before.hasSignModule ? "未找到可打卡状态" : "未返回打卡模块") + (pddSummary(before) ? " · " + pddSummary(before) : ""));
-        pddMarkDone(st, "unknown");
-        return;
+        // 状态不明不算完成，12:18 还会再试
+        const s = summary(before);
+        notify("拼多多今日暂不可打卡",
+            (before.hasSignModule ? "未找到可打卡状态" : "未返回打卡模块") + (s ? " · " + s : ""));
+        return markDone(st, "unknown");
     }
 
     let signRes;
     try {
-        signRes = await pddPost(st, "/brand-burberry/bybt_point/manual_sign", { is_draw: false, isPostRisk: true });
+        signRes = await post(st, SIGN_PATH, { is_draw: false, isPostRisk: true });
     } catch (e) {
-        pddNotify("拼多多打卡失败", pddError(e));
-        return;
+        return notify("拼多多打卡失败", errText(e));
     }
-    pddLog("manual_sign HTTP=" + signRes.status + " code=" + pddRespCode(signRes.json));
+    log("manual_sign HTTP=" + signRes.status + " code=" + respCode(signRes.json));
 
-    if (pddIsAuthFail(signRes.json)) {
-        pddNotifyAuthFail(st);
-        return;
-    }
-    if (!signRes.json || signRes.json.success === false || signRes.status >= 400) {
-        const msg = pddRespMsg(signRes.json) || ("HTTP " + signRes.status);
-        const code = pddRespCode(signRes.json);
-        if (/已打卡|已签到|已签|重复/.test(msg)) {
-            pddNotify("拼多多今日已打卡", pddSummary(before));
-            pddMarkDone(st, "signed");
-            return;
+    if (isAuthFail(signRes.json)) return notifyAuthFail(st);
+    if (isFailed(signRes)) {
+        if (/已打卡|已签到|已签|重复/.test(respMsg(signRes.json))) {
+            notify("拼多多今日已打卡", summary(before));
+            return markDone(st, "signed");
         }
-        pddNotify(pddIsRisk(signRes.json) ? "拼多多打卡被风控" : "拼多多打卡失败", (code !== null ? code + " " : "") + msg);
-        return;
+        return notifyFail(signRes);
     }
 
-    const signResult = (signRes.json && (signRes.json.result || {})) || {};
-    const toast = String(signResult.toast || signRes.json.toast || "").trim();
-
-    await pddSleep(1000);
+    // 签到成功后复查一次，拿到最新积分和连签天数
+    const toast = String(((signRes.json.result || {}).toast) || signRes.json.toast || "").trim();
+    await sleep(1000);
     let after = before;
     try {
-        const again = await pddPostQuery(st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true });
-        if (again.json && again.json.success !== false && !pddIsAuthFail(again.json)) after = pddAnalyzeIndex(again.json);
+        const again = await queryIndex(st);
+        if (!isFailed(again) && !isAuthFail(again.json)) after = analyzeIndex(again.json);
     } catch (e) {
-        pddLog("复查失败：" + pddError(e));
+        log("复查失败：" + errText(e));
     }
 
-    const lines = [];
+    const parts = [];
     if (after.point !== null && before.point !== null && after.point !== before.point) {
-        lines.push("积分 " + before.point + " → " + after.point + "（+" + (after.point - before.point) + "）");
+        parts.push("积分 " + before.point + " → " + after.point + "（+" + (after.point - before.point) + "）");
     } else if (after.point !== null) {
-        lines.push("积分 " + after.point);
+        parts.push("积分 " + after.point);
     }
-    if (after.days !== null && after.days !== undefined) lines.push("连签 " + after.days + " 天");
-    if (!lines.length && toast) lines.push(toast);
-    pddNotify("拼多多打卡成功", lines.join(" · ") + pddAgeWarnLine(st));
-    pddMarkDone(st, "signed");
+    if (after.days !== null) parts.push("连签 " + after.days + " 天");
+    if (!parts.length && toast) parts.push(toast);
+    notify("拼多多打卡成功", parts.join(" · ") + ageWarnSuffix(st));
+    markDone(st, "signed");
 }
 
-let pddDoneCalled = false;
-function pddDone(value) {
-    if (pddDoneCalled) return;
-    pddDoneCalled = true;
-    $done(value || {});
+// ---------- 入口 ----------
+
+let doneCalled = false;
+function done() {
+    if (doneCalled) return;
+    doneCalled = true;
+    $done({});
 }
 
 if (typeof $request !== "undefined" && $request !== null) {
     try {
-        pddCaptureRequest($request);
+        captureRequest($request);
     } catch (e) {
-        pddLog("hook 异常：" + pddError(e));
+        log("抓取异常：" + errText(e));
     }
-    pddDone({});
+    done();
 } else {
-    pddCron().catch(function (e) {
-        pddLog("cron 异常：" + pddError(e));
-        pddNotify("拼多多打卡异常", pddError(e));
-    }).then(function () {
-        pddDone({});
-    });
+    cron().catch(function (e) {
+        log("打卡异常：" + errText(e));
+        notify("拼多多打卡异常", errText(e));
+    }).then(done);
 }
