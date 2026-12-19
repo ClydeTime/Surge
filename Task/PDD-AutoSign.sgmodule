@@ -1,14 +1,12 @@
 #!name=拼多多打卡（自动获取 CK）
-#!desc=每天08:18自动打卡（12:18兜底重试，已成功自动跳过），打开拼多多一次自动获取/刷新CK，抽奖日只通知不自动抽奖。CK靠日常打开App与每日请求保活，长期不打开拼多多可能失效，失效会通知。源自 ZenmoFeiShi/Qx 原项目（作者 TG@ZenMoFiShi），Surge 适配 MartinsKing。与签到合集/GetCookie 二选一，勿重复安装定时任务。
+#!desc=每天08:18/12:18打卡，打开拼多多自动抓CK，抽奖日不抽。源自 ZenmoFeiShi/Qx，与签到合集二选一。
 #!author=MartinsKing
 #!category= MK
-# 原项目：https://github.com/ZenmoFeiShi/Qx（pdddk.js / docs/qx/pdddk.snippet）
 # 更新时间：2026-12-19
 
 [Script]
 拼多多打卡 = type=cron,cronexp=18 8,12 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
 
-# 拼多多CK只抓App原生api.pinduoduo.com请求（token/anti-token/uid都在此），不需要网页版
 拼多多CK(App) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 
 [MITM]

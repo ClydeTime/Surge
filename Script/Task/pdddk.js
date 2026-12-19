@@ -1,49 +1,12 @@
 /*
 拼多多打卡（自动获取 CK）— Surge 版
+来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
+原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
+适配: MartinsKing，2026-12-19
 
-项目来源（尊重原作者，逻辑源自原项目）:
-  原项目: ZenmoFeiShi/Qx — 拼多多打卡（自动获取 CK）v1.0.0
-  原作者: TG@ZenMoFiShi
-  原脚本: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/refs/heads/main/pdddk.js
-  原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
-Surge 适配: MartinsKing（@ClydeTime），2026-12-19
-脚本兼容: Surge（Quantumult X 版请用原项目）
-使用声明: 仅供学习与交流，请勿贩卖；登录凭证只保存在本机 Surge 持久化存储，不上传任何第三方。
-
-使用说明:
-  1. 安装模块 Task/PDD-AutoSign.sgmodule（或 GetCookie + 签到合集，二选一，勿重复装定时任务）。
-  2. 打开拼多多 App 一次，收到「CK 获取成功」通知即完成抓取（只抓 App 原生
-     api.pinduoduo.com 请求，不需要进打卡页，也不需要网页版）。
-     用签到合集的：GetCookie 平时可关闭，收到 CK 未刷新提醒或失效通知后
-     临时开启、打开拼多多抓一次再关闭即可。
-  3. 此后每天 08:18 自动打卡，12:18 兜底重试（已成功自动跳过）；CK 失效时会通知，重新打开拼多多即可自动刷新。
-  4. 抽奖日只通知不自动抽奖，与原项目行为一致。
-
-Surge 适配与优化（相对原 QX 版）:
-  - API 映射: $prefs -> $persistentStore，$notify -> $notification.post，
-    $task.fetch -> $httpClient.post（带原生 timeout，去掉手动定时器竞速）；
-    去掉原 task_local 里绑定原作者设备的 require-devices。
-  - 抓取降载: 请求头一次扫描建表；无 Cookie/accesstoken/anti-token 的请求
-    直接放行，不读不写持久化存储；无变化不落盘（沿用原版）。
-  - 换号隔离: 检测到 pdd_user_id 变化时清空旧账号 Cookie/anti-token/打卡记录，
-    避免多账号凭证串扰（原版会把两个账号的 Cookie 合并）。
-  - 存储瘦身: 只保存 token、uid、uin、anti-token，不保存整包 Cookie。
-  - 通知节流: Token 轮换的「CK 已更新」通知 6 小时内最多一次，首次获取必通知。
-  - 当日防重: 同账号今日已打卡/抽奖日时直接通知不再发请求（重复装模块、
-    手动重跑都不重复打卡）；重复触发不会重复打卡。
-  - 网络容错: 查询接口网络错误/5xx 自动重试一次；签到接口不重试，避免重复提交。
-  - 日志脱敏: 不再打印 uid、Token 长度和响应体片段，只记状态与错误码。
-  - 拦截收窄: 只拦截 App 原生 api.pinduoduo.com/api/ 请求。原版另抓
-    m.pinduoduo.net（打卡页网页）与 mobile.yangkeduo.com（H5 网页）两域，
-    真机实测打开 App 时 api 域已同时给出 accesstoken、anti-token 与 uid，
-    网页两域从未被用到，故删除。打卡接口本身仍是 m.pinduoduo.net 的网页
-    接口，脚本用 App 凭证模拟该请求，UA/Referer 用内置默认值。
-  - CK 保活: 每日打卡请求本身即活跃保活；响应 Set-Cookie 下发的新凭证自动
-    合并保存（滑动续期）；anti-token 过期触发风控时自动去掉它重试一次；
-    CK 超过 20 天未刷新时在成功通知里提醒打开一次拼多多；定时为一条 cron（08:18 与 12:18，
-    当日已成功会自动跳过，CK 失效通知每天最多一次）。
-    说明: 拼多多未公开 PDDAccessToken 有效期，App 登录态通常可维持数周以上，
-    但被服务端吊销/过期后任何脚本都无法自救，只能打开 App 自动重新捕获。
+用法: 装 PDD-AutoSign 模块（或签到合集 + GetCookie），打开拼多多一次抓 CK，
+每天 08:18/12:18 自动打卡，抽奖日不抽。CK 失效或久未刷新会通知，
+临时开启 GetCookie 打开拼多多重抓即可。
 
 [Script]
 拼多多打卡 = type=cron,cronexp=18 8,12 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
@@ -53,7 +16,6 @@ Surge 适配与优化（相对原 QX 版）:
 hostname = %APPEND% api.pinduoduo.com
 */
 
-const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_surge_state_v1";
 const PDD_API_BASE = "https://m.pinduoduo.net/proxy/api/api";
 const PDD_DEFAULT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Model/iPhone15,3 phh_ios_version/8.35.0 phh_ios_build/202612071710 pversion/0";
@@ -85,7 +47,7 @@ function pddSave(state) {
 }
 
 function pddNotify(title, body) {
-    $notification.post(PDD_NAME, title, body || "");
+    $notification.post(title, "", body || "");
 }
 
 function pddLog(text) {
@@ -216,8 +178,8 @@ function pddCaptureRequest(req) {
         const firstCapture = !oldToken;
         if (firstCapture || now - (st.lastTokenNotifyAt || 0) >= PDD_TOKEN_NOTIFY_INTERVAL) {
             st.lastTokenNotifyAt = now;
-            pddNotify(firstCapture ? "CK 获取成功" : "CK 已更新",
-                firstCapture ? "登录凭证已自动保存，每日自动打卡" : "已捕获新的登录凭证");
+            pddNotify(firstCapture ? "拼多多 CK 获取成功" : "拼多多 CK 已更新",
+                firstCapture ? "每日 08:18 自动打卡" : "");
         }
         pddLog("CK 已" + (firstCapture ? "获取" : "更新") + "，anti-token=" + (st.antiToken ? "有" : "无"));
     }
@@ -297,7 +259,7 @@ function pddNotifyAuthFail(st) {
     if (st.lastAuthNotifyDate === pddToday()) return;
     st.lastAuthNotifyDate = pddToday();
     pddSave(st);
-    pddNotify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+    pddNotify("拼多多 CK 已失效", "开启 GetCookie 后打开拼多多重抓");
 }
 
 function pddAgeWarnLine(st) {
@@ -307,7 +269,7 @@ function pddAgeWarnLine(st) {
     if (age < PDD_CK_AGE_WARN_MS) return "";
     if (Date.now() - (st.lastAgeWarnAt || 0) < PDD_CK_AGE_WARN_INTERVAL) return "";
     st.lastAgeWarnAt = Date.now();
-    return "\nCK 已 " + Math.floor(age / 86400000) + " 天未刷新，建议打开一次拼多多自动更新";
+    return " · CK 已 " + Math.floor(age / 86400000) + " 天未刷新";
 }
 
 // 仅查询类请求重试：网络错误或 5xx 时等 3 秒再试一次；签到请求不走这里，避免重复提交
@@ -389,9 +351,9 @@ function pddAnalyzeIndex(json) {
 
 function pddSummary(info) {
     const parts = [];
-    if (info && info.point !== null && info.point !== undefined) parts.push("积分：" + info.point);
-    if (info && info.days !== null && info.days !== undefined) parts.push("连续打卡：" + info.days + " 天");
-    return parts.join("\n");
+    if (info && info.point !== null && info.point !== undefined) parts.push("积分 " + info.point);
+    if (info && info.days !== null && info.days !== undefined) parts.push("连签 " + info.days + " 天");
+    return parts.join(" · ");
 }
 
 function pddToday() {
@@ -409,16 +371,16 @@ function pddMarkDone(st, result) {
 async function pddCron() {
     const st = pddLoad();
     if (!st.token && !st.uid) {
-        pddNotify("未获取到 CK", "请先打开拼多多 → 百亿补贴会员页（打卡页）一次，自动获取登录凭证");
+        pddNotify("拼多多未获取到 CK", "开启 GetCookie 后打开拼多多抓一次");
         return;
     }
     if (!st.token || !st.uid) {
-        pddNotify("CK 不完整", "缺少 " + (!st.token ? "PDDAccessToken" : "pdd_user_id") + "，请打开拼多多百亿补贴会员页一次");
+        pddNotify("拼多多 CK 不完整", "开启 GetCookie 后打开拼多多重抓");
         return;
     }
     if (st.lastRunDate === pddToday() && st.lastRunUid === st.uid &&
         (st.lastResult === "signed" || st.lastResult === "draw")) {
-        pddNotify(st.lastResult === "draw" ? "今日为打卡抽奖日" : "今日已打卡", "本地记录显示今日已处理，不重复请求");
+        pddNotify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", "");
         return;
     }
     pddLog("开始打卡");
@@ -427,7 +389,7 @@ async function pddCron() {
     try {
         indexRes = await pddPostQuery(st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true });
     } catch (e) {
-        pddNotify("打卡失败", "网络请求失败：" + pddError(e));
+        pddNotify("拼多多打卡失败", pddError(e));
         return;
     }
     pddLog("index HTTP=" + indexRes.status + " code=" + pddRespCode(indexRes.json));
@@ -455,7 +417,7 @@ async function pddCron() {
     if (!indexRes.json || indexRes.json.success === false || indexRes.status >= 400) {
         const msg = pddRespMsg(indexRes.json) || ("HTTP " + indexRes.status);
         const code = pddRespCode(indexRes.json);
-        pddNotify(pddIsRisk(indexRes.json) ? "打卡被风控" : "打卡失败", (code !== null ? "错误码：" + code + "\n" : "") + msg);
+        pddNotify(pddIsRisk(indexRes.json) ? "拼多多打卡被风控" : "拼多多打卡失败", (code !== null ? code + " " : "") + msg);
         return;
     }
 
@@ -463,17 +425,17 @@ async function pddCron() {
     pddLog("状态=" + before.state + "，btn=" + before.btn + "，今日status=" + before.status + "，积分=" + before.point + "，连续=" + before.days);
 
     if (before.state === "signed") {
-        pddNotify("今日已打卡", (pddSummary(before) || "明日可继续打卡") + pddAgeWarnLine(st));
+        pddNotify("拼多多今日已打卡", pddSummary(before) + pddAgeWarnLine(st));
         pddMarkDone(st, "signed");
         return;
     }
     if (before.state === "draw") {
-        pddNotify("今日为打卡抽奖日", "已跳过，不自动抽奖" + (pddSummary(before) ? "\n" + pddSummary(before) : "") + pddAgeWarnLine(st));
+        pddNotify("拼多多今日抽奖日", "未自动抽奖" + (pddSummary(before) ? " · " + pddSummary(before) : "") + pddAgeWarnLine(st));
         pddMarkDone(st, "draw");
         return;
     }
     if (before.state !== "can") {
-        pddNotify("今日暂不可打卡", (before.hasSignModule ? "未找到可打卡状态" : "页面未返回打卡模块") + (pddSummary(before) ? "\n" + pddSummary(before) : ""));
+        pddNotify("拼多多今日暂不可打卡", (before.hasSignModule ? "未找到可打卡状态" : "未返回打卡模块") + (pddSummary(before) ? " · " + pddSummary(before) : ""));
         pddMarkDone(st, "unknown");
         return;
     }
@@ -482,7 +444,7 @@ async function pddCron() {
     try {
         signRes = await pddPost(st, "/brand-burberry/bybt_point/manual_sign", { is_draw: false, isPostRisk: true });
     } catch (e) {
-        pddNotify("打卡失败", "签到请求失败：" + pddError(e));
+        pddNotify("拼多多打卡失败", pddError(e));
         return;
     }
     pddLog("manual_sign HTTP=" + signRes.status + " code=" + pddRespCode(signRes.json));
@@ -495,11 +457,11 @@ async function pddCron() {
         const msg = pddRespMsg(signRes.json) || ("HTTP " + signRes.status);
         const code = pddRespCode(signRes.json);
         if (/已打卡|已签到|已签|重复/.test(msg)) {
-            pddNotify("今日已打卡", (pddSummary(before) ? pddSummary(before) + "\n" : "") + msg);
+            pddNotify("拼多多今日已打卡", pddSummary(before));
             pddMarkDone(st, "signed");
             return;
         }
-        pddNotify(pddIsRisk(signRes.json) ? "打卡被风控" : "打卡失败", (code !== null ? "错误码：" + code + "\n" : "") + msg);
+        pddNotify(pddIsRisk(signRes.json) ? "拼多多打卡被风控" : "拼多多打卡失败", (code !== null ? code + " " : "") + msg);
         return;
     }
 
@@ -516,14 +478,14 @@ async function pddCron() {
     }
 
     const lines = [];
-    if (toast) lines.push(toast);
     if (after.point !== null && before.point !== null && after.point !== before.point) {
-        lines.push("积分：" + before.point + " → " + after.point + "（+" + (after.point - before.point) + "）");
+        lines.push("积分 " + before.point + " → " + after.point + "（+" + (after.point - before.point) + "）");
     } else if (after.point !== null) {
-        lines.push("积分：" + after.point);
+        lines.push("积分 " + after.point);
     }
-    if (after.days !== null && after.days !== undefined) lines.push("连续打卡：" + after.days + " 天");
-    pddNotify("拼多多打卡成功", (lines.join("\n") || "打卡完成") + pddAgeWarnLine(st));
+    if (after.days !== null && after.days !== undefined) lines.push("连签 " + after.days + " 天");
+    if (!lines.length && toast) lines.push(toast);
+    pddNotify("拼多多打卡成功", lines.join(" · ") + pddAgeWarnLine(st));
     pddMarkDone(st, "signed");
 }
 
@@ -544,7 +506,7 @@ if (typeof $request !== "undefined" && $request !== null) {
 } else {
     pddCron().catch(function (e) {
         pddLog("cron 异常：" + pddError(e));
-        pddNotify("打卡异常", pddError(e));
+        pddNotify("拼多多打卡异常", pddError(e));
     }).then(function () {
         pddDone({});
     });
