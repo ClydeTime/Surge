@@ -3,7 +3,7 @@
 来源: yml2213、chavyleung 的喜马拉雅签到；青龙版参考 lzwme/ql-scripts
 参考: https://github.com/lzwme/ql-scripts/blob/main/ql_xmlySign.ts
 适配: MartinsKing
-版本: v1.0.2（2026-12-20）
+版本: v1.0.3（2026-12-20）
 
 用法: 装 ximalaya-AutoSign 模块（或签到合集 + GetCookie），后台退出后
 重开喜马拉雅抓 CK，每天 08:35 自动签到并做看视频/看广告任务。CK 失效
@@ -17,7 +17,6 @@ const SPEC_KEY = "xmly_spec";      // 旧特殊任务进度，已下线，启动
 const SIGN_KEY = "xmly_last_sign"; // 最近签到日期 yyyy-MM-dd
 
 const SIGN_URL = "https://hybrid.ximalaya.com/web-activity/signIn/v2/signIn?v=new";
-const POINT_URL = "https://m.ximalaya.com/web-hybrid-server/api/point/info?aid=87";
 const BUNDLE_VERSION = "0.0.1284"; // 积分中心前端版本，任务列表接口参数
 const LIST_QUERY = "?tag=pc&rn-credit-bundle-version=" + BUNDLE_VERSION;
 // 两个任务活动：112 积分中心（看视频）、183 每日抢现金（看广告+每日挑战）
@@ -158,12 +157,6 @@ async function signIn() {
   return r;
 }
 
-async function pointInfo() {
-  const r = await getReq(POINT_URL);
-  if (r.json && r.json.ret === 0 && r.json.data && r.json.data.point !== undefined) return r.json.data.point;
-  return null;
-}
-
 // ---------- 任务列表 ----------
 
 // 真实结构（2026-12-20 真机抓包）：data.taskItems[] + data.summaryTask，
@@ -212,35 +205,10 @@ async function drawAward(task) {
   return false;
 }
 
-// 按服务端 progress 差额补次数：genTaskToken 取 token 后 incrTaskProgress 交还一次
+// 看视频/广告进度由广告回调在服务端记账（ticket 签名不可伪造），脚本只领取可领取奖励
 async function doVideoTask(task) {
-  if (task.status === 2) return task.condition;
-  if (task.status === 1) { await drawAward(task); return task.condition; }
-  let done = Math.min(task.progress, task.condition);
-  while (done < task.condition) {
-    const tokenRes = await postJson(task.base + "/genTaskToken" + LIST_QUERY, { aid: task.aid, taskId: task.id });
-    const token = tokenRes.json && tokenRes.json.ret === 0 && tokenRes.json.data && tokenRes.json.data.token;
-    if (!token) {
-      log("任务 " + task.id + "(" + task.title + ") 取 token 失败 ret=" +
-        (tokenRes.json && tokenRes.json.ret) + " " + msgOf(tokenRes));
-      break;
-    }
-    const r = await postJson(task.base + "/incrTaskProgress" + LIST_QUERY,
-      { aid: task.aid, taskId: task.id, token, progress: 1 });
-    const status = r.json && r.json.ret === 0 && r.json.data ? r.json.data.status : null;
-    if (status === 0) {
-      done += 1;
-    } else if (status === -1) { // 服务端判定今日已全部完成
-      done = task.condition;
-      break;
-    } else {
-      log("任务 " + task.id + "(" + task.title + ") 交还失败 status=" + status +
-        " ret=" + (r.json && r.json.ret) + " " + msgOf(r));
-      break;
-    }
-  }
-  if (done >= task.condition) await drawAward(task);
-  return done;
+  if (task.status === 1) await drawAward(task);
+  return Math.min(task.progress, task.condition);
 }
 
 // 只做 taskType=109；导流(12/102)、每日收听(4)等不做不算分母
@@ -276,7 +244,7 @@ async function dailyChallenge(before) {
 // ---------- 主流程 ----------
 
 async function main() {
-  log("版本 v1.0.2");
+  log("版本 v1.0.3");
   const headers = loadJson(HEADERS_KEY);
   capturedHeaders = headers;
   cookie = headerOf(headers, "cookie");
@@ -309,7 +277,6 @@ async function main() {
   for (const act of ACTIVITIES) activities[act.aid] = await fetchActivity(act);
   const video = await videoTasks(activities);
   const challenge = await dailyChallenge(activities[183] && activities[183].summary);
-  const point = await pointInfo();
 
   const doneNum = video.groups.reduce((s, g) => s + g.done, 0);
   saveJson(WATCH_KEY, { num: doneNum, time: nowText() });
@@ -321,7 +288,6 @@ async function main() {
     return;
   }
   const parts = [];
-  if (point !== null) parts.push("积分 " + point);
   if (rewardFailed) parts.push("奖励下发失败");
   for (const g of video.groups) {
     parts.push((g.aid === 112 ? "看视频 " : "看广告 ") + g.done + "/" + g.total);
