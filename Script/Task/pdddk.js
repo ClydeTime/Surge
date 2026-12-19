@@ -12,7 +12,8 @@ Surge 适配: MartinsKing（@ClydeTime），2026-12-19
 
 使用说明:
   1. 安装模块 Task/PDD-AutoSign.sgmodule（或 GetCookie + 签到合集，二选一，勿重复装定时任务）。
-  2. 打开拼多多 App / 百亿补贴会员打卡页一次，收到「CK 获取成功」通知即完成抓取。
+  2. 打开拼多多 App 一次，收到「CK 获取成功」通知即完成抓取（只抓 App 原生
+     api.pinduoduo.com 请求，不需要进打卡页，也不需要网页版）。
      用签到合集的：GetCookie 平时可关闭，收到 CK 未刷新提醒或失效通知后
      临时开启、打开拼多多抓一次再关闭即可。
   3. 此后每天 08:18 自动打卡，12:18 兜底重试（已成功自动跳过）；CK 失效时会通知，重新打开拼多多即可自动刷新。
@@ -26,17 +27,17 @@ Surge 适配与优化（相对原 QX 版）:
     直接放行，不读不写持久化存储；无变化不落盘（沿用原版）。
   - 换号隔离: 检测到 pdd_user_id 变化时清空旧账号 Cookie/anti-token/打卡记录，
     避免多账号凭证串扰（原版会把两个账号的 Cookie 合并）。
-  - 存储瘦身: Cookie 项数与单值长度设上限，优先保留登录相关项，防止存储膨胀。
+  - 存储瘦身: 只保存 token、uid、uin、anti-token，不保存整包 Cookie。
   - 通知节流: Token 轮换的「CK 已更新」通知 6 小时内最多一次，首次获取必通知。
   - 当日防重: 同账号今日已打卡/抽奖日时直接通知不再发请求（重复装模块、
     手动重跑都不重复打卡）；重复触发不会重复打卡。
   - 网络容错: 查询接口网络错误/5xx 自动重试一次；签到接口不重试，避免重复提交。
   - 日志脱敏: 不再打印 uid、Token 长度和响应体片段，只记状态与错误码。
-  - 拦截收窄: 三个域名各取所需（见下），但路径只匹配打卡页/接口/页面请求，
-    不再拦截图片、JS 等静态资源，脚本唤醒次数大幅减少。
-    m.pinduoduo.net 给打卡页 Cookie/anti-token/UA；api.pinduoduo.com 给 App
-    原生 accesstoken（日常打开 App 即可刷新 CK，不必进打卡页）；
-    mobile.yangkeduo.com 给 H5 登录 Cookie（PDDAccessToken 可能只挂在此域）。
+  - 拦截收窄: 只拦截 App 原生 api.pinduoduo.com/api/ 请求。原版另抓
+    m.pinduoduo.net（打卡页网页）与 mobile.yangkeduo.com（H5 网页）两域，
+    真机实测打开 App 时 api 域已同时给出 accesstoken、anti-token 与 uid，
+    网页两域从未被用到，故删除。打卡接口本身仍是 m.pinduoduo.net 的网页
+    接口，脚本用 App 凭证模拟该请求，UA/Referer 用内置默认值。
   - CK 保活: 每日打卡请求本身即活跃保活；响应 Set-Cookie 下发的新凭证自动
     合并保存（滑动续期）；anti-token 过期触发风控时自动去掉它重试一次；
     CK 超过 20 天未刷新时在成功通知里提醒打开一次拼多多；定时为一条 cron（08:18 与 12:18，
@@ -46,10 +47,10 @@ Surge 适配与优化（相对原 QX 版）:
 
 [Script]
 拼多多打卡 = type=cron,cronexp=18 8,12 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
-拼多多CK(App/打卡页/H5) = type=http-request,requires-body=0,pattern=^https:\/\/(m\.pinduoduo\.net\/(proxy\/api\/|tandy_vase)|api\.pinduoduo\.com\/api\/|mobile\.yangkeduo\.com\/(proxy\/api\/|[^?]*\.html)),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
+拼多多CK(App) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 
 [MITM]
-hostname = %APPEND% m.pinduoduo.net, api.pinduoduo.com, mobile.yangkeduo.com
+hostname = %APPEND% api.pinduoduo.com
 */
 
 const PDD_NAME = "拼多多打卡";
@@ -57,12 +58,9 @@ const PDD_STATE_KEY = "pdd_surge_state_v1";
 const PDD_API_BASE = "https://m.pinduoduo.net/proxy/api/api";
 const PDD_DEFAULT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Model/iPhone15,3 phh_ios_version/8.35.0 phh_ios_build/202612071710 pversion/0";
 const PDD_PAGE_URL = "https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing&_pdd_fs=1&_pdd_tc=ffffff&_pdd_sbs=1&access_from=home&anchor_module=point_sign_module";
-const PDD_MAX_COOKIES = 80;
-const PDD_MAX_COOKIE_VALUE = 2048;
 const PDD_TOKEN_NOTIFY_INTERVAL = 6 * 60 * 60 * 1000;
 const PDD_CK_AGE_WARN_MS = 20 * 24 * 60 * 60 * 1000;
 const PDD_CK_AGE_WARN_INTERVAL = 7 * 24 * 60 * 60 * 1000;
-const PDD_KEEP_COOKIES = { PDDAccessToken: 1, pdd_user_id: 1, pdd_user_uin: 1 };
 
 function pddLowerHeaders(headers) {
     const map = {};
@@ -109,7 +107,7 @@ function pddParseCookie(str) {
         if (idx <= 0) return;
         const key = part.slice(0, idx).trim();
         const val = part.slice(idx + 1).trim();
-        if (key && (PDD_KEEP_COOKIES[key] || val.length <= PDD_MAX_COOKIE_VALUE)) map[key] = val;
+        if (key === "pdd_user_id" || key === "pdd_user_uin" || key === "PDDAccessToken") map[key] = val;
     });
     return map;
 }
@@ -132,19 +130,6 @@ function pddMergeCookies(dst, src) {
     return changed;
 }
 
-function pddPruneCookies(map) {
-    const keys = Object.keys(map || {});
-    if (keys.length <= PDD_MAX_COOKIES) return false;
-    let excess = keys.length - PDD_MAX_COOKIES;
-    for (let i = 0; i < keys.length && excess > 0; i++) {
-        if (!PDD_KEEP_COOKIES[keys[i]]) {
-            delete map[keys[i]];
-            excess--;
-        }
-    }
-    return true;
-}
-
 function pddNum(val, fallback) {
     const n = Number(val);
     return isFinite(n) ? n : fallback;
@@ -164,7 +149,6 @@ function pddCaptureRequest(req) {
     if (!Object.keys(cookieMap).length && !pddValidToken(hdrToken) && anti.length < 20) return;
 
     const st = pddLoad();
-    const isApiHost = /^https?:\/\/api\.pinduoduo\.com\//i.test(url);
     let dirty = false;
     let oldToken = st.token || "";
 
@@ -180,7 +164,6 @@ function pddCaptureRequest(req) {
         st.token = "";
         st.antiToken = "";
         st.antiTokenAt = 0;
-        st.pageUrl = "";
         st.lastRunDate = "";
         st.lastResult = "";
         st.lastRunUid = "";
@@ -188,12 +171,14 @@ function pddCaptureRequest(req) {
         dirty = true;
     }
     if (!st.cookies || typeof st.cookies !== "object") st.cookies = {};
-    if (st.apiCookies) { delete st.apiCookies; dirty = true; } // 清理旧版无用存储
+    // 清理旧版无用存储（整包网页 Cookie 与 apiCookies 均不再保留）
+    if (st.apiCookies) { delete st.apiCookies; dirty = true; }
+    Object.keys(st.cookies).forEach(function (k) {
+        if (k !== "PDDAccessToken") { delete st.cookies[k]; dirty = true; }
+    });
+    if (st.ua) { delete st.ua; dirty = true; }
+    if (st.pageUrl) { delete st.pageUrl; dirty = true; }
 
-    if (!isApiHost && Object.keys(cookieMap).length && pddMergeCookies(st.cookies, cookieMap)) dirty = true;
-    if (pddPruneCookies(st.cookies)) dirty = true;
-
-    const web = st.cookies || {};
     if (pddValidToken(hdrToken)) {
         if (hdrToken !== st.token) {
             st.token = hdrToken;
@@ -202,8 +187,9 @@ function pddCaptureRequest(req) {
             st.cookies.PDDAccessToken = hdrToken;
             dirty = true;
         }
-    } else if (!st.token && pddValidToken(web.PDDAccessToken)) {
-        st.token = web.PDDAccessToken;
+    } else if (!st.token && pddValidToken(cookieMap.PDDAccessToken)) {
+        st.token = cookieMap.PDDAccessToken;
+        st.cookies.PDDAccessToken = cookieMap.PDDAccessToken;
         st.tokenCapturedAt = Date.now();
         dirty = true;
     }
@@ -212,23 +198,13 @@ function pddCaptureRequest(req) {
         st.uid = uidCandidate;
         dirty = true;
     }
-    if (web.pdd_user_uin && web.pdd_user_uin !== st.uin) {
-        st.uin = web.pdd_user_uin;
+    if (cookieMap.pdd_user_uin && cookieMap.pdd_user_uin !== st.uin) {
+        st.uin = cookieMap.pdd_user_uin;
         dirty = true;
     }
     if (anti && anti.length >= 20 && anti !== st.antiToken) {
         st.antiToken = anti;
         st.antiTokenAt = Date.now();
-        dirty = true;
-    }
-    const ua = (headers["user-agent"] || "").trim();
-    if (ua && !isApiHost && /iPhone|iPad|Android/i.test(ua) && ua.length <= 512 && ua !== st.ua) {
-        st.ua = ua;
-        dirty = true;
-    }
-    const referer = (headers.referer || "").trim();
-    if (referer && /xbrand_points_landing|tandy_vase/i.test(referer) && referer !== st.pageUrl) {
-        st.pageUrl = referer;
         dirty = true;
     }
 
@@ -243,8 +219,7 @@ function pddCaptureRequest(req) {
             pddNotify(firstCapture ? "CK 获取成功" : "CK 已更新",
                 firstCapture ? "登录凭证已自动保存，每日自动打卡" : "已捕获新的登录凭证");
         }
-        pddLog("CK 已" + (firstCapture ? "获取" : "更新") + "，Cookie 项数=" +
-            Object.keys(st.cookies || {}).length + "，anti-token=" + (st.antiToken ? "有" : "无"));
+        pddLog("CK 已" + (firstCapture ? "获取" : "更新") + "，anti-token=" + (st.antiToken ? "有" : "无"));
     }
     pddSave(st);
 }
@@ -264,8 +239,8 @@ function pddPost(st, path, payload, opts) {
         "Accept-Language": "zh-CN,zh-Hans;q=0.9",
         "Content-Type": "application/json;charset=UTF-8",
         "Origin": "https://m.pinduoduo.net",
-        "Referer": st.pageUrl || PDD_PAGE_URL,
-        "User-Agent": st.ua || PDD_DEFAULT_UA,
+        "Referer": PDD_PAGE_URL,
+        "User-Agent": PDD_DEFAULT_UA,
         "Cookie": pddBuildCookie(st),
         "p-mode": "1"
     };
