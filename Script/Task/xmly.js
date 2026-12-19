@@ -61,11 +61,25 @@ function headerOf(headers, name) {
 
 let cookie = "";
 let userAgent = "";
+let capturedHeaders = {};
+
+// 复用抓 CK 时保存的整包请求头（App WebView 的特征头），只剔除逐跳/长度类
+function baseHeaders() {
+  const skip = { host: 1, "content-length": 1, connection: 1, "accept-encoding": 1, "content-type": 1 };
+  const headers = {};
+  for (const k of Object.keys(capturedHeaders || {})) {
+    if (!skip[k.toLowerCase()] && capturedHeaders[k]) headers[k] = String(capturedHeaders[k]);
+  }
+  headers.Cookie = cookie;
+  if (userAgent) headers["User-Agent"] = userAgent;
+  if (!headerOf(headers, "accept")) headers.Accept = "application/json, text/plain, */*";
+  if (!headerOf(headers, "referer")) headers.Referer = "https://m.ximalaya.com/";
+  return headers;
+}
 
 function request(method, url, body) {
   return new Promise((resolve) => {
-    const headers = { Cookie: cookie };
-    if (userAgent) headers["User-Agent"] = userAgent;
+    const headers = baseHeaders();
     const opts = { url, headers, timeout: 10 };
     if (body !== undefined) {
       opts.body = JSON.stringify(body);
@@ -75,7 +89,8 @@ function request(method, url, body) {
       if (err) return resolve({ networkError: String((err && err.message) || err) });
       let json = null;
       try { json = JSON.parse(data || ""); } catch (e) { /* 非 JSON 按失败处理 */ }
-      resolve({ status: resp ? (resp.status || resp.statusCode) : 0, json });
+      resolve({ status: resp ? (resp.status || resp.statusCode) : 0, json,
+        raw: json ? "" : String(data || "").slice(0, 120) });
     });
   });
 }
@@ -172,7 +187,8 @@ async function fetchActivity(act) {
   if (isLoginExpired(r)) { log("拉任务列表(aid=" + act.aid + "): CK 已失效"); return null; }
   const data = r.json && r.json.ret === 0 ? r.json.data : null;
   if (!data || !Array.isArray(data.taskItems)) {
-    log("拉任务列表(aid=" + act.aid + ")失败 ret=" + (r.json && r.json.ret) + " " + msgOf(r));
+    log("拉任务列表(aid=" + act.aid + ")失败 HTTP=" + r.status + " ret=" + (r.json && r.json.ret) +
+      " " + (msgOf(r) || r.raw || ""));
     return null;
   }
   const tasks = data.taskItems.map((t) => normalizeTask(t, act));
@@ -259,6 +275,7 @@ async function dailyChallenge(before) {
 
 async function main() {
   const headers = loadJson(HEADERS_KEY);
+  capturedHeaders = headers;
   cookie = headerOf(headers, "cookie");
   userAgent = headerOf(headers, "user-agent");
   if (!cookie) {
