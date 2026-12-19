@@ -1,209 +1,218 @@
 /*
- * 本脚本旨在实现阿里云盘自动签到，支持Surge,stash,Loon,QuantumultX
- * @author: zqzess
- */
+阿里云盘签到（自动获取 Token）— Surge 版
+来源: zqzess（原脚本作者）
+参考: https://github.com/lzwme/ql-scripts/blob/main/ql_alipan_signin.ts
+适配: MartinsKing，2026-12-19
 
+用法: 装签到合集 + GetCookie，开启 GetCookie 打开阿里云盘一次抓 Token，
+抓完关闭；每天 00:12 自动签到并尝试领取奖励。Token 失效会通知，
+临时开启 GetCookie 打开阿里云盘重抓即可。
+*/
 
-const keyName = 'ADriveCheckIn'
-const $ = new Env('阿里云盘')
-ADriveInfo = $.getjson(keyName, {})
-if (typeof $request !== 'undefined') {
-	$.log('🤖获取token')
-	GetRefresh_token()
+const STATE_KEY = "ADriveCheckIn"; // 与旧版一致，已抓 Token 继续可用
+const AUTH_URLS = [
+    "https://auth.alipan.com/v2/account/token",       // 现 App 抓取域名，优先
+    "https://auth.aliyundrive.com/v2/account/token"   // 旧域名兜底
+];
+const SIGN_URL = "https://member.aliyundrive.com/v1/activity/sign_in_list";
+const REWARD_URL = "https://member.aliyundrive.com/v1/activity/sign_in_reward?_rx-s=mobile";
+
+// ---------- 基础工具 ----------
+
+function loadState() {
+    try {
+        const obj = JSON.parse($persistentStore.read(STATE_KEY) || "{}");
+        return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+        return {};
+    }
+}
+
+function saveState(st) {
+    return $persistentStore.write(JSON.stringify(st), STATE_KEY);
+}
+
+function notify(title, body) {
+    $notification.post(title, "", body || "");
+}
+
+function log(text) {
+    console.log("[阿里云盘签到] " + text);
+}
+
+function today() {
+    const d = new Date();
+    const pad = function (n) { return String(n).padStart(2, "0"); };
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+
+function parseJson(text) {
+    try { return JSON.parse(text); } catch (e) { return null; }
+}
+
+let doneCalled = false;
+function finish() {
+    if (doneCalled) return;
+    doneCalled = true;
+    $done({});
+}
+
+// POST JSON，回调 (err, status, json)
+function postJson(url, headers, payload, cb) {
+    $httpClient.post(
+        { url: url, headers: headers, body: JSON.stringify(payload || {}), timeout: 15 },
+        function (err, resp, data) {
+            if (err) return cb(err, 0, null);
+            cb(null, (resp && (resp.status || resp.statusCode)) || 0, parseJson(data));
+        }
+    );
+}
+
+function baseHeaders(st) {
+    const h = { "Content-Type": "application/json", "Accept": "application/json" };
+    const saved = st.headers || {};
+    if (saved["user-agent"]) h["User-Agent"] = saved["user-agent"];
+    if (saved["x-canary"]) h["x-canary"] = saved["x-canary"];
+    if (saved["x-device-id"]) h["x-device-id"] = saved["x-device-id"];
+    return h;
+}
+
+function errMessage(json, status) {
+    if (json && (json.message || json.code)) return String(json.message || json.code).slice(0, 60);
+    return status ? "HTTP " + status : "无响应数据";
+}
+
+// ---------- 抓 Token ----------
+
+function captureToken() {
+    const st = loadState();
+    const body = parseJson($request.body || "");
+    if (!body || !body.refresh_token) return finish(); // 登录等无 refresh_token 的请求不处理
+
+    // 请求头大小写不敏感地取必要字段；cookie 不再保存（刷新接口不需要）
+    const raw = $request.headers || {};
+    const lower = {};
+    Object.keys(raw).forEach(function (k) { lower[k.toLowerCase()] = raw[k]; });
+    const headers = {};
+    ["x-canary", "x-device-id", "user-agent"].forEach(function (k) {
+        if (lower[k]) headers[k] = lower[k];
+    });
+
+    const isNew = !st.refresh_token;
+    const changed = st.refresh_token !== body.refresh_token;
+    st.refresh_token = body.refresh_token;
+    st.refresh_token_body = body;
+    st.headers = headers;
+    st.updatedAt = Date.now();
+    const ok = saveState(st);
+    if (changed) {
+        if (ok) notify(isNew ? "阿里云盘 Token 已保存" : "阿里云盘 Token 已更新", "每日 00:12 自动签到，可关闭 GetCookie");
+        else notify("阿里云盘 Token 保存失败", "请重新打开阿里云盘抓取");
+    }
+    finish();
+}
+
+// ---------- 签到 ----------
+
+function refreshAccessToken(st, index, sawHttpError, cb) {
+    if (index >= AUTH_URLS.length) return cb(sawHttpError ? "auth-failed" : "network-failed");
+    const savedBody = st.refresh_token_body || {};
+    const payload = { grant_type: "refresh_token", refresh_token: st.refresh_token };
+    if (savedBody.app_id) payload.app_id = savedBody.app_id;
+
+    postJson(AUTH_URLS[index], baseHeaders(st), payload, function (err, status, json) {
+        if (!err && json && json.access_token) {
+            // refresh_token 会轮换，立即落盘
+            if (json.refresh_token && json.refresh_token !== st.refresh_token) {
+                st.refresh_token = json.refresh_token;
+                st.refresh_token_body = Object.assign({}, savedBody, payload, { refresh_token: json.refresh_token });
+                st.updatedAt = Date.now();
+                saveState(st);
+            }
+            return cb(null, json.access_token);
+        }
+        log("刷新 Token 失败（" + AUTH_URLS[index] + "）: " + (err ? String(err) : errMessage(json, status)));
+        refreshAccessToken(st, index + 1, sawHttpError || !err, cb);
+    });
+}
+
+function claimReward(st, accessToken, signInCount) {
+    const headers = baseHeaders(st);
+    headers["Authorization"] = "Bearer " + accessToken;
+    const payload = { signInDay: signInCount, month: new Date().getMonth() + 1 };
+    postJson(REWARD_URL, headers, payload, function (err, status, json) {
+        st.lastSignDate = today();
+        saveState(st);
+        if (!err && json && json.success && json.result) {
+            const name = json.result.description || json.result.notice || json.result.name || "签到奖励";
+            notify("阿里云盘签到成功", "本月累计 " + signInCount + " 天 · 获得" + name);
+        } else {
+            // 领奖接口近年需签名，可能领不到；如实通知，不误报已领取
+            log("领取奖励失败: " + (err ? String(err) : errMessage(json, status)));
+            notify("阿里云盘签到成功，奖励未领取", "本月累计 " + signInCount + " 天 · 请到 App 手动领取");
+        }
+        finish();
+    });
+}
+
+function signIn(st, accessToken) {
+    const headers = baseHeaders(st);
+    headers["Authorization"] = "Bearer " + accessToken;
+    postJson(SIGN_URL, headers, { isReward: false }, function (err, status, json) {
+        if (err) {
+            notify("阿里云盘签到失败", "网络请求失败，请稍后手动签到");
+            return finish();
+        }
+        if (!json || !json.success || !json.result) {
+            notify("阿里云盘签到失败", errMessage(json, status));
+            return finish();
+        }
+        const result = json.result;
+        const signInCount = Number(result.signInCount) || 0;
+        const logs = result.signInLogs || result.signInInfos || [];
+        let todayLog = null;
+        logs.forEach(function (item) {
+            if (Number(item.day) === signInCount) todayLog = item;
+        });
+        if (!todayLog && signInCount > 0) todayLog = logs[signInCount - 1] || null;
+
+        if (todayLog && todayLog.isReward) {
+            st.lastSignDate = today();
+            saveState(st);
+            notify("阿里云盘今日已签到", "本月累计 " + signInCount + " 天 · 奖励已领取");
+            return finish();
+        }
+        claimReward(st, accessToken, signInCount);
+    });
+}
+
+function runSignIn() {
+    const st = loadState();
+    if (st.lastSignDate === today()) {
+        log("今日已签到，跳过");
+        return finish();
+    }
+    if (!st.refresh_token) {
+        notify("阿里云盘签到失败", "未抓到 Token，请开启 GetCookie 打开阿里云盘重抓");
+        return finish();
+    }
+    refreshAccessToken(st, 0, false, function (err, accessToken) {
+        if (err === "network-failed") {
+            notify("阿里云盘签到失败", "网络请求失败，请稍后手动签到");
+            return finish();
+        }
+        if (err) {
+            notify("阿里云盘 Token 已失效", "请开启 GetCookie 打开阿里云盘重抓");
+            return finish();
+        }
+        signIn(st, accessToken);
+    });
+}
+
+// ---------- 入口 ----------
+
+if (typeof $request !== "undefined" && $request && $request.url) {
+    captureToken();
 } else {
-	$.log('🤖签到操作')
-	GetAuthorizationKey()
+    runSignIn();
 }
-
-function GetRefresh_token() {
-	const body = $.toObj($request.body)
-	let headers = { 
-		'x-canary': $request.headers['x-canary'],
-		'user-agent': $request.headers['user-agent'], 
-		'x-device-id': $request.headers['x-device-id'], 
-		'cookie': $request.headers['cookie'] 
-	}
-	let refresh_token = body.refresh_token
-	if (refresh_token) {
-		if (ADriveInfo.refresh_token) {
-			if (ADriveInfo.refresh_token !== refresh_token) {
-				ADriveInfo.refresh_token_body = body
-				ADriveInfo.refresh_token = refresh_token
-				ADriveInfo.headers = headers
-				let t = $.setjson(ADriveInfo, keyName)
-				if (t) {
-					$.msg($.name, '更新阿里网盘refresh_token成功 🎉', '')
-				} else {
-					$.msg($.name, '更新阿里网盘refresh_token失败‼️', '')
-				}
-			}
-		} else {
-			ADriveInfo.refresh_token_body = body
-			ADriveInfo.refresh_token = refresh_token
-			ADriveInfo.headers = headers
-			let t = $.setjson(ADriveInfo, keyName)
-			if (t) {
-				$.msg($.name, '首次写入阿里网盘refresh_token成功 🎉', '')
-			} else {
-				$.msg($.name, '首次写入阿里网盘refresh_token失败‼️', '')
-			}
-		}
-	}
-	$.done()
-}
-
-function GetAuthorizationKey() {
-	let option = {
-		url: 'https://auth.aliyundrive.com/v2/account/token',
-		headers: {
-			'Content-Type': 'application/json',
-			'accept': '*/*',
-			'accept-language': 'zh-CN,zh-Hansq=0.9',
-			'x-canary': ADriveInfo.headers['x-canary'],
-			'x-device-id': ADriveInfo.headers['x-device-id'],
-			'cookie': ADriveInfo.headers['cookie'],
-			'user-agent': ADriveInfo.headers['user-agent']
-		},
-		body: $.toStr(ADriveInfo.refresh_token_body)
-	}
-	$.log('获取authorization')
-	$.post(option, function (error, response, data) {
-		if (error) {
-			$.log('错误原因：' + error)
-			$.msg($.name, '❌签到失败', '刷新authorization失败')
-			$.done()
-		} else if (!data) {
-			$.log('没有获取到数据')
-		} else {
-			let body = $.toObj(data)
-			let refresh_token = body.refresh_token
-			let accessKey = 'Bearer ' + body.access_token
-			if (refresh_token) {
-				ADriveInfo.refresh_token_body.refresh_token = refresh_token
-				ADriveInfo.refresh_token = refresh_token
-				let t = $.setjson(ADriveInfo, keyName)
-				if (t) {
-					$.log('刷新阿里网盘refresh_token成功 🎉')
-				} else {
-					$.msg('刷新阿里网盘refresh_token失败‼️', '', '')
-				}
-			}
-			signCheckin(accessKey)
-		}
-	})
-}
-
-function signCheckin(authorization) {
-	let date = new Date()
-	let timeStamp = Date.parse(date)
-	const xumt = 'defaultFY1_fyjs_not_loaded@@https://pages.aliyundrive.com/mobile-page/web/dailycheck.html@@' + timeStamp
-	const url_fetch_sign = {
-		url: 'https://member.aliyundrive.com/v1/activity/sign_in_list',
-		headers: {
-			'Content-Type': 'application/json',
-			'accept': 'application/json, text/plain, */*',
-			'authorization': authorization,
-			'x-canary': ADriveInfo.headers['x-canary'],
-			'x-umt': xumt,
-			'origin': 'https://pages.aliyundrive.com',
-			'x-ua': xumt,
-			'user-agent': ADriveInfo.headers['user-agent'],
-			'referer': 'https://pages.aliyundrive.com/'
-		},
-		body: $.toStr({})
-	}
-	$.log('签到开始')
-	$.post(url_fetch_sign, function (error, response, data) {
-		if (error) {
-			$.log('错误：' + error)
-			$.msg($.name, '❌签到失败', '无法签到，请手动签到')
-			$.done()
-		} else if (!data) {
-			$.log('没有获取到数据')
-		} else {
-			let body = $.toObj(data)
-			let signInCount = Number(body.result.signInCount)
-			let isReward = body.result.isReward
-			let stitle = '🎉' + body.result.title + ' 签到成功'
-			let signInLogs = body.result.signInLogs
-			$.log('签到天数: ' + signInCount)
-			let reward = ''
-			signInLogs.forEach(function (i) {
-				if (Number(i.day) === signInCount) {
-					if (i.isReward) {
-						reward = ' 第' + signInCount + '天奖励，' + i.reward.name + i.reward.description
-						$.log('签到奖励：' + reward)
-					} else {
-						reward = i.poster?.reason + '\n' + i.poster?.name
-						if (reward === 'undefined\nundefined') {
-							reward = ''
-							$.log('签到完成')
-							GetReword(authorization, signInCount)
-						}
-					}
-				}
-			})
-			if (isReward && reward) {
-				$.msg($.name, stitle, reward)
-			}
-			if (!isReward && reward) {
-				stitle = '⚠️今天已经签到过了'
-				$.msg($.name, stitle, reward)
-			}
-			$.done()
-		}
-	})
-}
-
-function GetReword(authorization, signInCount) {
-	$.log('开始自动领取奖励')
-	const date = new Date()
-	let timeStamp = Date.parse(date)
-	let messageTitle, message
-	let xumt = 'defaultFY1_fyjs_not_loaded@@https://pages.aliyundrive.com/mobile-page/web/dailycheck.html@@' + timeStamp
-	let url_fetch_reword = {
-		url: 'https://member.aliyundrive.com/v1/activity/sign_in_reward?_rx-s=mobile',
-		headers: {
-			'Content-Type': 'application/json',
-			'accept': 'application/json, text/plain, */*',
-			Authorization: authorization,
-			'x-canary': ADriveInfo.headers['x-canary'],
-			'x-umt': xumt,
-			'origin': 'https://pages.aliyundrive.com',
-			'x-ua': xumt,
-			'user-agent': ADriveInfo.headers['user-agent'],
-			'referer': 'https://pages.aliyundrive.com/'
-		},
-		body: $.toStr({
-			"signInDay": signInCount
-		})
-	}
-	$.post(url_fetch_reword, function (error, response, data) {
-		if (error || !data) {
-			$.log('错误：' + error)
-			messageTitle = '❌自动领取奖励失败'
-			message = '自动领取奖励失败，请手动领取'
-		} else {
-			let body = $.toObj(data)
-			if (!body.success) {
-				$.log('❌自动领取奖励失败')
-				messageTitle = '❌自动领取奖励失败'
-				message = '自动领取奖励失败，请手动领取'
-			} else {
-				const rewordName = body.result.name
-				const rewordDescription = body.result.description
-				messageTitle = '签到成功！已自动领取奖励！'
-				message = '获得 ' + rewordDescription
-				$.log('自动领取奖励成功，获得 ' + rewordName + rewordDescription)
-			}
-		}
-		$.msg($.name, '签到成功！已自动领取奖励！', message)
-		$.done()
-	})
-}
-
-/***************** Env *****************/
-// prettier-ignore
-// https://github.com/chavyleung/scripts/blob/master/Env.min.js
-
-function Env(e,t){class s{constructor(e){this.env=e}send(e,t="GET"){e="string"==typeof e?{url:e}:e;let s=this.get;return"POST"===t&&(s=this.post),new Promise((t,a)=>{s.call(this,e,(e,s,r)=>{e?a(e):t(s)})})}get(e){return this.send.call(this.env,e)}post(e){return this.send.call(this.env,e,"POST")}}return new class{constructor(e,t){this.name=e,this.http=new s(this),this.data=null,this.dataFile="box.dat",this.logs=[],this.isMute=!1,this.isNeedRewrite=!1,this.logSeparator="\n",this.encoding="utf-8",this.startTime=(new Date).getTime(),Object.assign(this,t),this.log("",`\ud83d\udd14${this.name}, \u5f00\u59cb!`)}getEnv(){return"undefined"!=typeof $environment&&$environment["surge-version"]?"Surge":"undefined"!=typeof $environment&&$environment["stash-version"]?"Stash":"undefined"!=typeof $task?"Quantumult X":"undefined"!=typeof $loon?"Loon":"undefined"!=typeof $rocket?"Shadowrocket":void 0}isQuanX(){return"Quantumult X"===this.getEnv()}isSurge(){return"Surge"===this.getEnv()}isLoon(){return"Loon"===this.getEnv()}isShadowrocket(){return"Shadowrocket"===this.getEnv()}isStash(){return"Stash"===this.getEnv()}toObj(e,t=null){try{return JSON.parse(e)}catch{return t}}toStr(e,t=null){try{return JSON.stringify(e)}catch{return t}}getjson(e,t){let s=t;const a=this.getdata(e);if(a)try{s=JSON.parse(this.getdata(e))}catch{}return s}setjson(e,t){try{return this.setdata(JSON.stringify(e),t)}catch{return!1}}lodash_get(e,t,s){const a=t.replace(/\[(\d+)\]/g,".$1").split(".");let r=e;for(const e of a)if(r=Object(r)[e],void 0===r)return s;return r}lodash_set(e,t,s){return Object(e)!==e?e:(Array.isArray(t)||(t=t.toString().match(/[^.[\]]+/g)||[]),t.slice(0,-1).reduce((e,s,a)=>Object(e[s])===e[s]?e[s]:e[s]=Math.abs(t[a+1])>>0==+t[a+1]?[]:{},e)[t[t.length-1]]=s,e)}getdata(e){let t=this.getval(e);if(/^@/.test(e)){const[,s,a]=/^@(.*?)\.(.*?)$/.exec(e),r=s?this.getval(s):"";if(r)try{const e=JSON.parse(r);t=e?this.lodash_get(e,a,""):t}catch(e){t=""}}return t}setdata(e,t){let s=!1;if(/^@/.test(t)){const[,a,r]=/^@(.*?)\.(.*?)$/.exec(t),n=this.getval(a),o=a?"null"===n?null:n||"{}":"{}";try{const t=JSON.parse(o);this.lodash_set(t,r,e),s=this.setval(JSON.stringify(t),a)}catch(t){const n={};this.lodash_set(n,r,e),s=this.setval(JSON.stringify(n),a)}}else s=this.setval(e,t);return s}getval(e){switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":return $persistentStore.read(e);case"Quantumult X":return $prefs.valueForKey(e);default:return this.data&&this.data[e]||null}}setval(e,t){switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":return $persistentStore.write(e,t);case"Quantumult X":return $prefs.setValueForKey(e,t);default:return this.data&&this.data[t]||null}}get(e,t=(()=>{})){switch(e.headers&&(delete e.headers["Content-Type"],delete e.headers["Content-Length"],delete e.headers["content-type"],delete e.headers["content-length"]),this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":default:this.isSurge()&&this.isNeedRewrite&&(e.headers=e.headers||{},Object.assign(e.headers,{"X-Surge-Skip-Scripting":!1})),$httpClient.get(e,(e,s,a)=>{!e&&s&&(s.body=a,s.statusCode=s.status?s.status:s.statusCode,s.status=s.statusCode),t(e,s,a)});break;case"Quantumult X":this.isNeedRewrite&&(e.opts=e.opts||{},Object.assign(e.opts,{hints:!1})),$task.fetch(e).then(e=>{const{statusCode:s,statusCode:a,headers:r,body:n,bodyBytes:o}=e;t(null,{status:s,statusCode:a,headers:r,body:n,bodyBytes:o},n,o)},e=>t(e&&e.error||"UndefinedError"))}}post(e,t=(()=>{})){const s=e.method?e.method.toLocaleLowerCase():"post";switch(e.body&&e.headers&&!e.headers["Content-Type"]&&!e.headers["content-type"]&&(e.headers["content-type"]="application/x-www-form-urlencoded"),e.headers&&(delete e.headers["Content-Length"],delete e.headers["content-length"]),this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":default:this.isSurge()&&this.isNeedRewrite&&(e.headers=e.headers||{},Object.assign(e.headers,{"X-Surge-Skip-Scripting":!1})),$httpClient[s](e,(e,s,a)=>{!e&&s&&(s.body=a,s.statusCode=s.status?s.status:s.statusCode,s.status=s.statusCode),t(e,s,a)});break;case"Quantumult X":e.method=s,this.isNeedRewrite&&(e.opts=e.opts||{},Object.assign(e.opts,{hints:!1})),$task.fetch(e).then(e=>{const{statusCode:s,statusCode:a,headers:r,body:n,bodyBytes:o}=e;t(null,{status:s,statusCode:a,headers:r,body:n,bodyBytes:o},n,o)},e=>t(e&&e.error||"UndefinedError"))}}time(e,t=null){const s=t?new Date(t):new Date;let a={"M+":s.getMonth()+1,"d+":s.getDate(),"H+":s.getHours(),"m+":s.getMinutes(),"s+":s.getSeconds(),"q+":Math.floor((s.getMonth()+3)/3),S:s.getMilliseconds()};/(y+)/.test(e)&&(e=e.replace(RegExp.$1,(s.getFullYear()+"").slice(4-RegExp.$1.length)));for(let t in a)new RegExp("("+t+")").test(e)&&(e=e.replace(RegExp.$1,1==RegExp.$1.length?a[t]:("00"+a[t]).slice((""+a[t]).length)));return e}queryStr(e){let t=[];for(let s in e)e.hasOwnProperty(s)&&t.push(`${s}=${encodeURIComponent(e[s])}`);let s=t.join("&");return s}queryObj(e){let t={},s=e.split("&");for(let e of s){let s=e.split("="),a=s[0],r=decodeURIComponent(s[1]||"");a&&(t[a]=r)}return t}msg(t=e,s="",a="",r){const n=e=>{switch(typeof e){case void 0:return e;case"string":switch(this.getEnv()){case"Surge":case"Stash":default:return{url:e};case"Loon":case"Shadowrocket":return e;case"Quantumult X":return{"open-url":e}}case"object":switch(this.getEnv()){case"Surge":case"Stash":case"Shadowrocket":default:{let t=e.url||e.openUrl||e["open-url"];return{url:t}}case"Loon":{let t=e.openUrl||e.url||e["open-url"],s=e.mediaUrl||e["media-url"];return{openUrl:t,mediaUrl:s}}case"Quantumult X":{let t=e["open-url"]||e.url||e.openUrl,s=e["media-url"]||e.mediaUrl,a=e["update-pasteboard"]||e.updatePasteboard;return{"open-url":t,"media-url":s,"update-pasteboard":a}}}default:return}};if(!this.isMute)switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":default:$notification.post(t,s,a,n(r));break;case"Quantumult X":$notify(t,s,a,n(r))}}log(...e){e.length>0&&(this.logs=[...this.logs,...e]),console.log(e.join(this.logSeparator))}logErr(e,t){switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":case"Quantumult X":default:this.log("",`\u2757\ufe0f${this.name}, \u9519\u8bef!`,e,t)}}wait(e){return new Promise(t=>setTimeout(t,e))}done(e={}){const t=(new Date).getTime(),s=(t-this.startTime)/1e3;switch(this.log("",`\ud83d\udd14${this.name}, \u7ed3\u675f! \ud83d\udd5b ${s} \u79d2`),this.log(),this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":case"Quantumult X":default:$done(e)}}}(e,t)}

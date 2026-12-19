@@ -52,7 +52,7 @@
 			"id": "ximalaya.com",
 			"name": "ximalaya",
 			"author": "@MartinsKing",
-			"script": "https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/xmlySign.js",
+			"script": "https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/xmly.js",
 			"descs_html":
 			[
 				""
@@ -67,7 +67,7 @@
 				"xmly_headers",
 				"xmly_watch",
 				"xmly_spec",
-				"xmly_gene"
+				"xmly_last_sign"
 			]
 		},
 		{
@@ -86,22 +86,27 @@
 			],
 			"keys":
 			[
-				"videoqq_pc_cookie",
-				"videoqq_ref_url"
+				"txspCookie",
+				"txspRefreshCookie",
+				"txspRefreshBody",
+				"dayOfGetMonthTicket",
+				"isSkipTxspCheckIn"
 			],
 			"settings":
 			[
 				{
-					"id": "videoqq_pc_cookie",
-					"name": "pc_cookie",
+					"id": "dayOfGetMonthTicket",
+					"name": "每月领券日",
+					"val": "1",
 					"type": "text",
-					"desc": "腾讯视频网页版cookie"
+					"desc": "每月几号领取月票(默认1号)"
 				},
 				{
-					"id": "videoqq_ref_url",
-					"name": "ref_url",
-					"type": "text",
-					"desc": "腾讯视频Request URL"
+					"id": "isSkipTxspCheckIn",
+					"name": "跳过签到",
+					"val": "false",
+					"type": "boolean",
+					"desc": "true 时只刷新凭证不签到"
 				}
 			]
 		}
