@@ -27,7 +27,7 @@ Surge 适配与优化（相对原 QX 版）:
   - 存储瘦身: Cookie 项数与单值长度设上限，优先保留登录相关项，防止存储膨胀。
   - 通知节流: Token 轮换的「CK 已更新」通知 6 小时内最多一次，首次获取必通知。
   - 当日防重: 同账号今日已打卡/抽奖日时直接通知不再发请求（重复装模块、
-    手动重跑都不重复打卡）；模块 argument 传 force 可强制重新查询。
+    手动重跑都不重复打卡）；重复触发不会重复打卡。
   - 网络容错: 查询接口网络错误/5xx 自动重试一次；签到接口不重试，避免重复提交。
   - 日志脱敏: 不再打印 uid、Token 长度和响应体片段，只记状态与错误码。
   - 拦截收窄: 三个域名各取所需（见下），但路径只匹配打卡页/接口/页面请求，
@@ -37,14 +37,13 @@ Surge 适配与优化（相对原 QX 版）:
     mobile.yangkeduo.com 给 H5 登录 Cookie（PDDAccessToken 可能只挂在此域）。
   - CK 保活: 每日打卡请求本身即活跃保活；响应 Set-Cookie 下发的新凭证自动
     合并保存（滑动续期）；anti-token 过期触发风控时自动去掉它重试一次；
-    CK 超过 20 天未刷新时在成功通知里提醒打开一次拼多多；另有 12:18 第二次
-    定时兜底（当日已成功会自动跳过，CK 失效通知每天最多一次）。
+    CK 超过 20 天未刷新时在成功通知里提醒打开一次拼多多；定时为一条 cron（08:18 与 12:18，
+    当日已成功会自动跳过，CK 失效通知每天最多一次）。
     说明: 拼多多未公开 PDDAccessToken 有效期，App 登录态通常可维持数周以上，
     但被服务端吊销/过期后任何脚本都无法自救，只能打开 App 自动重新捕获。
 
 [Script]
-拼多多打卡 = type=cron,cronexp=18 8 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
-拼多多打卡兜底 = type=cron,cronexp=18 12 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
+拼多多打卡 = type=cron,cronexp=18 8,12 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
 拼多多CK(m.pinduoduo.net) = type=http-request,requires-body=0,pattern=^https:\/\/m\.pinduoduo\.net\/(proxy\/api\/|tandy_vase),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 拼多多CK(api.pinduoduo.com) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 拼多多CK(mobile.yangkeduo.com) = type=http-request,requires-body=0,pattern=^https:\/\/mobile\.yangkeduo\.com\/(proxy\/api\/|[^?]*\.html),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
@@ -166,7 +165,6 @@ function pddCaptureRequest(req) {
 
     const st = pddLoad();
     const isApiHost = /^https?:\/\/api\.pinduoduo\.com\//i.test(url);
-    const bucketName = isApiHost ? "apiCookies" : "cookies";
     let dirty = false;
     let oldToken = st.token || "";
 
@@ -179,7 +177,6 @@ function pddCaptureRequest(req) {
     if (st.uid && uidCandidate && uidCandidate !== st.uid) {
         pddLog("检测到账号切换，清空旧账号凭证");
         st.cookies = {};
-        st.apiCookies = {};
         st.token = "";
         st.antiToken = "";
         st.antiTokenAt = 0;
@@ -190,10 +187,11 @@ function pddCaptureRequest(req) {
         oldToken = "";
         dirty = true;
     }
-    if (!st[bucketName] || typeof st[bucketName] !== "object") st[bucketName] = {};
+    if (!st.cookies || typeof st.cookies !== "object") st.cookies = {};
+    if (st.apiCookies) { delete st.apiCookies; dirty = true; } // 清理旧版无用存储
 
-    if (Object.keys(cookieMap).length && pddMergeCookies(st[bucketName], cookieMap)) dirty = true;
-    if (pddPruneCookies(st[bucketName])) dirty = true;
+    if (!isApiHost && Object.keys(cookieMap).length && pddMergeCookies(st.cookies, cookieMap)) dirty = true;
+    if (pddPruneCookies(st.cookies)) dirty = true;
 
     const web = st.cookies || {};
     if (pddValidToken(hdrToken)) {
@@ -443,8 +441,7 @@ async function pddCron() {
         pddNotify("CK 不完整", "缺少 " + (!st.token ? "PDDAccessToken" : "pdd_user_id") + "，请打开拼多多百亿补贴会员页一次");
         return;
     }
-    const force = typeof $argument !== "undefined" && /force/i.test(String($argument || ""));
-    if (!force && st.lastRunDate === pddToday() && st.lastRunUid === st.uid &&
+    if (st.lastRunDate === pddToday() && st.lastRunUid === st.uid &&
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         pddNotify(st.lastResult === "draw" ? "今日为打卡抽奖日" : "今日已打卡", "本地记录显示今日已处理，不重复请求");
         return;
