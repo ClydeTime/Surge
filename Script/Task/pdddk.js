@@ -46,9 +46,7 @@ Surge 适配与优化（相对原 QX 版）:
 
 [Script]
 拼多多打卡 = type=cron,cronexp=18 8,12 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
-拼多多CK(m.pinduoduo.net) = type=http-request,requires-body=0,pattern=^https:\/\/m\.pinduoduo\.net\/(proxy\/api\/|tandy_vase),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
-拼多多CK(api.pinduoduo.com) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
-拼多多CK(mobile.yangkeduo.com) = type=http-request,requires-body=0,pattern=^https:\/\/mobile\.yangkeduo\.com\/(proxy\/api\/|[^?]*\.html),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
+拼多多CK(App/打卡页/H5) = type=http-request,requires-body=0,pattern=^https:\/\/(m\.pinduoduo\.net\/(proxy\/api\/|tandy_vase)|api\.pinduoduo\.com\/api\/|mobile\.yangkeduo\.com\/(proxy\/api\/|[^?]*\.html)),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 
 [MITM]
 hostname = %APPEND% m.pinduoduo.net, api.pinduoduo.com, mobile.yangkeduo.com
