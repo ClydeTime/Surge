@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.5.0（2026-12-20）
+版本: v1.5.1（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.5.0';
+const VERSION = 'v1.5.1';
 const CK_KEY = 'GD_Val';
 // 只签旧渠道。会员中心带设备字段后真机仍返回 202（2026-12-20 18:25 实测），
 // 差异未定位前不上线，避免每天误报；设备字段抓取保留，供后续定位。
@@ -38,6 +38,7 @@ function todayLabel() {
 }
 
 // ---------- 抓 CK ----------
+const MEMBER_SHOW_TEMPLATE = {"url": "https://m5-zb.amap.com/ws/car-place/show?adiu=r9acbi43cf331c217514a234476b5d&node=amap&env=prod&xck_channel=default&xck=RYIvmcKsPq0GbBQb5VY8pwxfMvGjwON2Trt%2BPNw9HieyyOqRIk90CJ5OYP3EKvYyhxloklY3MmXcds%2FNBnrvrqpiNtldUk3PR%2BsSHhuNf1RoV%2BCiI9OC6ahIeZoOPElfM7FpF0ZqjymNpxrZ8xfyFBOcB0uwcpKM%2FomD0wPrILE%3D&in=ktwhvAfc8QVaIV12Y2ffpUG2qq59XDL4OVkjYf4TiGCgYT3XUJkHcLtFqXpqJoqn43LP3SnN562fclz9", "headers": {"content-type": "application/x-www-form-urlencoded", "accept": "application/json, text/plain, */*", "sec-fetch-site": "same-site", "priority": "u=3, i", "accept-language": "zh-CN,zh-Hans;q=0.9", "sec-fetch-mode": "cors", "origin": "https://dache.amap.com", "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 amap/17.06.1.2019 AliApp(amap/17.06.1.2019) NetType/4G Mac=JbZQ4iuf+19vsuztVT8NFhN7/XfLBqMlGi9zzGQ8coFsB6YLiWXkYEshcn2TfQRr8WmpixUcsd/4nUfSosTUsvO03TFjB9MEvrHKFqlq5wo9627IzVZgsVvOVpwllPh9PSlPJIWWCFprttI3MaXOH/cRqNoVzPEY2s+FDElzU+NQvQ0FCcXjLl97jMU06ZiSWY5MrUVQuoq2y0gcMoptRwKDTvptq853O03te5OOpFOx1afkGrbQZipU2VmEXXl5g+/+r3EG+qlJqBwk9XRojR0ul0xzt8/3MPUVWA==", "referer": "https://dache.amap.com/", "sec-fetch-dest": "empty"}, "body": "in=3HuyFtQJ66XTW8hXVOwgzMNgbzNkgmxLopoT%2BceBnShnpzHRfoRM8DJwRQdJsaqmC1ea8XwjK1TFuIpFt2P3%2Bs%2Bzh6XunLVwshLowoj7tRJ7Z7xdw1ojxQpSqhvIfBeU5pDtphl28bGPHsyYIrL5w3Nj2%2FVCAdCcXacZlOmx19tQ2%2FnOoXzDU6IjZML196cCooCz42k9pP%2BGE1evjSJMIH2fiw2OeuRA7sUyR%2F0fqKe41aUJk8IIJ28vXQsVFyHImpZPajp4FaFyefx7oU%2Bgcl%2FvNlmAHlsRRTO1QPiCItJb4jQMnSCNJoLhGHn%2FByqPKQlgixJ6Qj2wWEm%2B8XM3ACnk9YvMDbLU0hUB0vj2CckTPs6UZgsesQ2YacyzebpEYkV9G7duRAoCEEET955nNHHINg0I0RS97ZpaNrAZfH8XH33Ln2SAEq3ORQRRxzUZCHasPULdtho5Uel0sEwGIkKW0Exf7nbepbChVKv5%2BQnTw%2BCGTV7%2B5r30WdNJV5wgGZg0mqL0kj5YAMFOwJirp3D5cNhHVmBEYZPgqFFt0TkNmzRWZ%2BVsWnc6k5EFF16rFMSvhwv0PPEKWnQCxu3ejWtMYi5cbHuE8Ryl%2FfKImQypdhwW3eb%2FIyr%2FjkqLh%2FSE41%2Fvrakv6y%2BS3TdOi5hNynL%2FXTfWQzK041dlKZ2%2BiLss%2BUjv%2BQbt338v7i6hoHGNcydkQzoqL0UZthBOKGXMptdiySv4NfqkpKrzHEO9AqyZiR7gYkbvmv2lDKEbXCrLJFy%2FmP4mrafmq3ZOjhVe0FcR83UeBcVT680gZJ58TYzrQoxrs7H2SQ51LvlS%2B1WYVXK8tP75OuGKQ8oPWLpEZy1%2F4NA0YY14rXGA8gDSJP1B3XF9VpojGB308qZyTGRLLvgmxD6YYVthmOyQQOC1RBYFYzq9bX6ZtWZMk%2BAreii5xzdqrh9NavGzP6byllXolv4mCijAEDiQ03PSbfPN3iIhcO2PsSIF%2FxLsSWMpyQnc7RtSRxnXCg%3D%3D"};
 const MEMBER_SHOW_KEY = 'GD_member_show';
 const MEMBER_SIGN_KEY = 'GD_member_sign';
 
@@ -263,7 +264,15 @@ async function signOneEnd(end, ck) {
 async function replayMember() {
   let showReq = null;
   try { showReq = JSON.parse($persistentStore.read(MEMBER_SHOW_KEY) || 'null'); } catch (e) { showReq = null; }
-  if (!showReq) return '⚠️ 会员中心：还没存查询请求，开启 GetCookie 进福利中心一次即可';
+  if (!showReq) {
+    // 内置 2026-12-20 抓包的查询请求模板（已去掉会话头，运行时注入当前 sessionid；
+    // 本地重放实测 code=1）。抓到更新的请求时优先用新的。
+    let ck = {};
+    try { ck = JSON.parse($persistentStore.read(CK_KEY) || '{}') || {}; } catch (e) { ck = {}; }
+    showReq = JSON.parse(JSON.stringify(MEMBER_SHOW_TEMPLATE));
+    showReq.headers.sessionid = ck.sessionid || '';
+    showReq.headers.Cookie = `sessionid=${ck.sessionid || ''}`;
+  }
   const query = async () => {
     const r = await post(showReq);
     if (r.error) return { error: r.error };
