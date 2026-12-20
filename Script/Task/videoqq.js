@@ -3,27 +3,23 @@
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
 适配: MartinsKing
-版本: v1.3.0（2026-12-20）
+版本: v1.3.1（2026-12-20）
 
 用法: 开启 GetCookie 进 App 会员中心抓取，抓完关闭；每天 05:00 自动续期并做活跃任务。
 */
 
 // ---------- 配置 ----------
-const VERSION = "v1.3.0";
+const VERSION = "v1.3.1";
 const LOG_TAG = "[腾讯视频V力值]";
 const STORAGE_KEYS = {
   cookie: "txspCookie",
   renewForm: "txspRenewForm",
   skipCheckIn: "isSkipTxspCheckIn",
-  sportsSignDate: "txspLastSportsSignDate",
-  monthTicketDay: "dayOfGetMonthTicket",
 };
 const URLS = {
   gradePage: "https://film.video.qq.com/x/grade/?ptag=user.apho&ovscroll=0&hidetitlebar=1&isDarkMode=1&uiType=REGULAR",
-  sportsPage: "https://film.video.qq.com/x/sports-grade/?ovscroll=0&hidetitlebar=1&immersive=1",
   refresh: "https://pbaccess.video.qq.com/trpc.anywhere_door.account.Account/Refresh?vplatform=5",
   vipInfo: "https://vip.video.qq.com/rpc/trpc.query_vipinfo.vipinfo.QueryVipInfo/GetVipUserInfoH5",
-  ticket: "https://activity.video.qq.com/fcgi-bin/asyn_activity",
 };
 // 可自动尝试完成的活跃任务（消费积分兑好物要花积分，只汇报）
 const AUTO_ATTEMPT_TASKS = ["赠送好友福袋", "访问爱玩小游戏专区"];
@@ -35,11 +31,6 @@ const notify = (title, body) => $notification.post(title, "", body || "");
 const readStorage = (key) => { const v = $persistentStore.read(key); return v == null ? "" : String(v); };
 const writeStorage = (key, value) => $persistentStore.write(String(value), key);
 const isEnabled = (value) => value === true || value === "true" || value === "1";
-function todayString() {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
 
 // ---------- HTTP ----------
 function httpRequest(method, url, headers, body) {
@@ -224,8 +215,6 @@ async function fetchVipInfo() {
   if (!result.servicetype) return null; // 无会员信息字段视为 CK 失效
   return {
     isVip: result.vip === 1 || !!(result.svip_info && result.svip_info.vip === 1),
-    isSportsVip: !!((result.sports && result.sports.vip && result.sports.vip.vip === 1) ||
-      (result.sports && result.sports.svip && result.sports.svip.vip === 1)),
     level: result.level,
   };
 }
@@ -365,48 +354,6 @@ async function runVScoreTasks() {
   return { state, text: lines.join("\n") };
 }
 
-// ---------- 体育会员 ----------
-async function runSportsCheckIn() {
-  if (readStorage(STORAGE_KEYS.sportsSignDate) === todayString()) {
-    return { state: "already", text: "体育今日已签到" };
-  }
-  try {
-    const taskList = await fetchTaskList(3, 4, URLS.sportsPage);
-    const task = findTask(taskList, "每日签到");
-    if (task && task.task_status) {
-      writeStorage(STORAGE_KEYS.sportsSignDate, todayString());
-      return { state: "already", text: "体育今日已签到" };
-    }
-  } catch (e) {
-    log(`体育任务列表获取失败，直接尝试签到：${e.message}`);
-  }
-  const result = await httpJson("get", taskRpcUrl("CheckIn", { task_id: 8006 }),
-    { Cookie: cookie, Referer: URLS.sportsPage });
-  if (result.ret === 0 && result.check_in_score != null) {
-    writeStorage(STORAGE_KEYS.sportsSignDate, todayString());
-    return { state: "success", text: `体育签到 +${result.check_in_score} 热爱值` };
-  }
-  if (result.ret === -2002) {
-    writeStorage(STORAGE_KEYS.sportsSignDate, todayString());
-    return { state: "already", text: "体育今日已签到" };
-  }
-  return { state: "fail", text: `体育签到失败${result.msg ? `：${result.msg}` : `（ret=${result.ret}）`}` };
-}
-async function claimSportsTicket(monthly) {
-  const query = monthly
-    ? "otype=xjson&act_id=118561&module_id=165163&type=100160&option=100"
-    : "otype=xjson&act_id=118561&module_id=158089&type=90&option=5";
-  const name = monthly ? "每月球票" : "每日球票";
-  const result = await httpJson("get", `${URLS.ticket}?${query}`, {
-    Cookie: cookie,
-    Origin: "https://film.video.qq.com",
-    Referer: "https://film.video.qq.com/x/sports-vip-channel/?from=tab",
-  });
-  if (result.ret === 0) return { state: "success", text: `${name}已领取` };
-  if (result.ret === -2021 || result.ret === -903) return { state: "already", text: `${name}已领过` };
-  return { state: "fail", text: `${name}领取失败${result.msg ? `：${result.msg}` : `（ret=${result.ret}）`}` };
-}
-
 // ---------- 主流程 ----------
 function statusEmoji(line) {
   if (/失败/.test(line)) return "❌";
@@ -433,8 +380,8 @@ async function main() {
     notify("腾讯视频V力值 CK 已失效", "请开启抓取模块重新抓取，抓完关闭");
     return;
   }
-  if (!vipInfo.isVip && !vipInfo.isSportsVip) {
-    notify("腾讯视频V力值任务跳过", "当前账号不是视频或体育会员");
+  if (!vipInfo.isVip) {
+    notify("腾讯视频V力值任务跳过", "当前账号不是视频会员");
     return;
   }
   const results = [];
@@ -442,15 +389,7 @@ async function main() {
     try { results.push(await step()); }
     catch (e) { results.push({ state: "fail", text: `${failLabel}：${e.message}` }); }
   };
-  if (vipInfo.isVip) await runStep(runVScoreTasks, "V力值任务失败");
-  if (vipInfo.isSportsVip) {
-    await runStep(runSportsCheckIn, "体育签到失败");
-    await runStep(() => claimSportsTicket(false), "每日球票失败");
-    const monthTicketDay = parseInt(readStorage(STORAGE_KEYS.monthTicketDay), 10) || 1;
-    if (new Date().getDate() === monthTicketDay) {
-      await runStep(() => claimSportsTicket(true), "每月球票失败");
-    }
-  }
+  await runStep(runVScoreTasks, "V力值任务失败");
   const hasFailure = results.some((result) => result.state === "fail");
   const levelLine = vipInfo.isVip && vipInfo.level != null
     ? `🏅 您当前的会员等级为 V${vipInfo.level}\n` : "";
