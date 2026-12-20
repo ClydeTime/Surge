@@ -72,7 +72,7 @@
 		},
 		{
 			"id": "v.qq.com",
-			"name": "qqvideo",
+			"name": "腾讯视频会员V力值任务",
 			"author": "@MartinsKing",
 			"script": "https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/videoqq.js",
 			"descs_html":
@@ -87,8 +87,7 @@
 			"keys":
 			[
 				"txspCookie",
-				"txspRefreshCookie",
-				"txspRefreshBody",
+				"txspRenewForm",
 				"dayOfGetMonthTicket",
 				"isSkipTxspCheckIn"
 			],
@@ -103,10 +102,10 @@
 				},
 				{
 					"id": "isSkipTxspCheckIn",
-					"name": "跳过签到",
+					"name": "跳过每日签到",
 					"val": "false",
 					"type": "boolean",
-					"desc": "true 时只刷新凭证不签到"
+					"desc": "true 时跳过每日签到，其余 V力值任务照常汇报"
 				}
 			]
 		}

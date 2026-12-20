@@ -3,7 +3,7 @@
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
 适配: MartinsKing
-版本: v1.1.0（2026-12-20）
+版本: v1.1.1（2026-12-20）
 
 用法: 开启 GetCookie，进 App 会员中心抓取，抓完关闭；
 每天 05:00 自动续期，做 V力值活跃任务并汇报每一项。
@@ -238,24 +238,27 @@ async function vScoreTasks() {
 
   // VIP会员每日签到
   const signTask = list && findTask(list, "VIP会员每日签到");
+  let signText;
   if (parseBool(read(KEY.skipCheckIn))) {
-    parts.push("每日签到已按设置跳过");
+    signText = "每日签到已按设置跳过";
   } else if (monthFull) {
-    parts.push(`本月 V力值已满 ${limit.month_limit}，签到跳过`);
+    signText = `本月 V力值已满 ${limit.month_limit}，签到跳过`;
   } else if (signTask && signTask.task_status) {
-    parts.push("每日签到已完成");
+    signText = "每日签到已完成";
   } else {
     const obj = await requestJson("get", rpc("CheckIn", {}), { Cookie: cookie, Referer: GRADE_REFERER });
     if (obj.ret === 0 && obj.check_in_score != null) {
-      parts.push(`每日签到 +${obj.check_in_score} V力值`);
+      signText = `每日签到 +${obj.check_in_score} V力值`;
       state = "success";
     } else if (obj.ret === -2002) {
-      parts.push("每日签到已完成");
+      signText = "每日签到已完成";
     } else {
-      parts.push(`每日签到失败${obj.msg ? `：${obj.msg}` : `（返回码 ${obj.ret}）`}`);
+      signText = `每日签到失败${obj.msg ? `：${obj.msg}` : `（返回码 ${obj.ret}）`}`;
       state = "fail";
     }
   }
+  parts.push(signText);
+  console.log(`[腾讯视频V力值] ${signText}`);
 
   // 手机看视频:每次都尝试领取并汇报,不因签到已完成而跳过
   const watchTask = list && findTask(list, "手机看视频");
@@ -281,7 +284,9 @@ async function vScoreTasks() {
   }
 
   // 其余活跃任务汇报状态(消费积分兑好物月限1次)
-  if (list) {
+  if (!list) {
+    parts.push("其余活跃任务状态未知（任务列表获取失败）");
+  } else {
     for (const title of ACTIVE_TASKS) {
       const t = findTask(list, title);
       if (!t) continue;
@@ -331,7 +336,7 @@ async function claimTicket(monthly) {
 }
 
 async function run() {
-  console.log("[腾讯视频V力值] 版本 v1.1.0，开始执行 V力值任务");
+  console.log("[腾讯视频V力值] 版本 v1.1.1，开始执行 V力值任务");
   if (!cookie) {
     notify("腾讯视频V力值任务失败", "未抓取 CK，请开启抓取模块后打开 App 会员中心");
     return;
