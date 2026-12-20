@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.2.1（2026-12-20）
+版本: v1.2.2（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.2.1';
+const VERSION = 'v1.2.2';
 const CK_KEY = 'GD_Val';
 // 两条签到渠道各得一份里程（2026-12-20 实测同日各 +3），都自动签、逐条汇报：
 // 旧渠道走 alice 活动，新渠道是会员福利中心的 car-place 活动。
@@ -18,7 +18,7 @@ const ENDS = [
   { name: '旧渠道', host: 'm5.amap.com', node: 'Amap', channel: 'amap',
     actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN', signPath: '/ws/alice/activity/daily_sign/do_sign' },
   { name: '会员中心', host: 'm5-zb.amap.com', node: 'amap', channel: 'amap',
-    actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN', signPath: '/ws/car-place/activity/daily_sign/do_sign' },
+    actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN', signPath: '/ws/car-place/activity/daily_sign/do_sign', directSign: true },
 ];
 const SIGN_SALT = '@oEEln6dQJK7lRfGxQjlyGthZ4loXcRHR';
 const RSA_MODULUS = 'bef300cfa40f68ae05c916b6595e36c44d5a5d688955dba02eab8ebe577a254a29b2401a537ca10a2942dc680f9c679a1750167ba35683563ec811a74128e1f67820d4c9d7c9f4f00180b76e5baebcb3c8eb6ea415336bf330ee85dac5bfdb759ce2f6acd117b3f7d3825a0aa712722f9b142e33896b28ed3072f5f4dba89cd9';
@@ -171,6 +171,24 @@ async function queryToday(end, ck) {
 }
 
 async function signOneEnd(end, ck) {
+  if (end.directSign) {
+    // 会员中心查询接口参数与旧渠道不同（实测返回 202），直接签到看返回
+    const done = await post(buildRequest(end.signPath, {
+      playID: end.playID, signType: '1', div: '',
+    }, ck, end));
+    if (done.error) return `❌ ${end.name}：签到请求失败：${done.error}`;
+    const obj = done.obj;
+    const data = obj.data || {};
+    if (String(obj.code) === '1' && Number(data.signResult) === 1) {
+      const amount = data.award && data.award.amount;
+      return `✅ ${end.name}：签到成功（${todayLabel()}${amount != null ? `，奖励 ${amount} 里程` : ''}）`;
+    }
+    if (/已签|重复/.test(String(obj.message || ''))) {
+      return `✅ ${end.name}：今日已签到（${todayLabel()}）`;
+    }
+    if (isAuthFail(obj.message)) return `❌ ${end.name}：CK 已失效`;
+    return `❌ ${end.name}：签到失败：${obj.message || `code=${obj.code}`}`;
+  }
   const { daily, today, error } = await queryToday(end, ck);
   if (error) return `❌ ${end.name}：${error}`;
   const award = today.award && today.award.amount != null ? `，奖励 ${today.award.amount} 里程` : '';
