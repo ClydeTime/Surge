@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.3.2（2026-12-20）
+版本: v1.3.3（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.3.2';
+const VERSION = 'v1.3.3';
 const CK_KEY = 'GD_Val';
 // 两条渠道各得一份里程（2026-12-20 实测同日各 +3），都自动签、逐条汇报。
 // 会员中心参数来自 2026-12-20 页面抓包：活动「【2026】福利中心签到活动」，
@@ -135,7 +135,8 @@ function buildRequest(path, extra, ck, end, channelOverride) {
       'User-Agent': UA,
       sessionid: ck.sessionid,
       ...(end.host === 'm5-zb.amap.com'
-        ? { Origin: 'https://dache.amap.com', Referer: 'https://dache.amap.com/' } : {}),
+        ? { Origin: 'https://dache.amap.com', Referer: 'https://dache.amap.com/',
+            Cookie: `sessionid=${ck.sessionid}` } : {}),
     },
     body: `in=${encodeURIComponent(xxteaEncrypt(form(bodyObj), key))}`,
   };
