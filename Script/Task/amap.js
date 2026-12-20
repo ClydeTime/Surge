@@ -3,15 +3,16 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.4.1（2026-12-20）
+版本: v1.4.2（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.4.1';
+const VERSION = 'v1.4.2';
 const CK_KEY = 'GD_Val';
-// 两条渠道各得一份里程（2026-12-20 实测同日各 +3），都自动签、逐条汇报。
+// 只签旧渠道。会员中心带设备字段后真机仍返回 202（2026-12-20 18:25 实测），
+// 差异未定位前不上线，避免每天误报；设备字段抓取保留，供后续定位。
 // 会员中心参数来自 2026-12-20 页面抓包：活动「【2026】福利中心签到活动」，
 // channel=h5_common（页面 JS getCommonParams），node=amap。
 // 此前查询返回 202 的差异：真实请求体带设备字段 cifa（约 200 字符）/div/dibv，
@@ -19,9 +20,6 @@ const CK_KEY = 'GD_Val';
 const ENDS = [
   { name: '旧渠道', host: 'm5.amap.com', node: 'Amap', channel: 'amap',
     actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN', signPath: '/ws/alice/activity/daily_sign/do_sign' },
-  { name: '会员中心', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
-    actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
-    needsDevice: true },
 ];
 const SIGN_SALT = '@oEEln6dQJK7lRfGxQjlyGthZ4loXcRHR';
 const RSA_MODULUS = 'bef300cfa40f68ae05c916b6595e36c44d5a5d688955dba02eab8ebe577a254a29b2401a537ca10a2942dc680f9c679a1750167ba35683563ec811a74128e1f67820d4c9d7c9f4f00180b76e5baebcb3c8eb6ea415336bf330ee85dac5bfdb759ce2f6acd117b3f7d3825a0aa712722f9b142e33896b28ed3072f5f4dba89cd9';
