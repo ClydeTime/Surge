@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.4.0（2026-12-20）
+版本: v1.4.1（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.4.0';
+const VERSION = 'v1.4.1';
 const CK_KEY = 'GD_Val';
 // 两条渠道各得一份里程（2026-12-20 实测同日各 +3），都自动签、逐条汇报。
 // 会员中心参数来自 2026-12-20 页面抓包：活动「【2026】福利中心签到活动」，
@@ -83,12 +83,14 @@ function captureCredential() {
   const merged = Object.assign({}, old, ck);
   const value = JSON.stringify(merged);
   if ($persistentStore.read(CK_KEY) === value) {
-    console.log('登录信息已是最新，无需更新');
+    console.log(`登录信息已是最新${merged.cifa ? '，设备字段已存' : ''}`);
     return;
   }
   $persistentStore.write(value, CK_KEY);
   console.log(`CK 获取成功，来源：${from}${merged.cifa ? '，设备字段已存' : ''}`);
-  notify('高德打车签到', `✅ CK 获取成功（来源：${from}），可关闭 GetCookie`);
+  notify('高德打车签到', merged.cifa
+    ? `✅ CK 获取成功（来源：${from}），设备字段已存，可关闭 GetCookie`
+    : `⚠️ CK 获取成功（来源：${from}），设备字段还没存上，先别关 GetCookie，在福利中心停几秒`);
 }
 
 // ---------- 请求构造 ----------
@@ -216,7 +218,8 @@ async function signOneEnd(end, ck) {
     signTerm: daily.signTerm,
     signType: '1',
     signDay: today.day,
-    div: '',
+    // 旧渠道原参数 div 为空；会员中心必须保留抓到的设备 div，不能被这里覆盖
+    div: end.needsDevice ? (ck.div || '') : '',
   }, ck, end));
   if (done.error) return `❌ ${end.name}：签到请求失败：${done.error}`;
   const obj = done.obj;
