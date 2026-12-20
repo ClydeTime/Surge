@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.0.0（2026-12-19）
+版本: v1.0.1（2026-12-20）
 
 用法: 装 PDD-AutoSign 模块（或签到合集 + GetCookie），打开拼多多一次抓 CK，
 每天 08:18/12:18 自动打卡，抽奖日不抽。CK 失效或久未刷新会通知，
@@ -356,7 +356,7 @@ async function cron() {
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         return notify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", "");
     }
-    log("开始打卡");
+    log("版本 v1.0.1，开始执行拼多多百亿补贴打卡");
 
     let indexRes;
     try {
@@ -364,7 +364,7 @@ async function cron() {
     } catch (e) {
         return notify("拼多多打卡失败", errText(e));
     }
-    log("index HTTP=" + indexRes.status + " code=" + respCode(indexRes.json));
+    log("查询打卡状态完成（HTTP " + indexRes.status + "）");
 
     // anti-token 过期触发风控时，去掉它重试一次，成功则清除旧值
     if (st.antiToken && indexRes.json && indexRes.json.success === false && isRisk(indexRes.json)) {
@@ -386,8 +386,9 @@ async function cron() {
     if (isFailed(indexRes)) return notifyFail(indexRes);
 
     const before = analyzeIndex(indexRes.json);
-    log("状态=" + before.state + "，btn=" + before.btn + "，今日status=" + before.status +
-        "，积分=" + before.point + "，连续=" + before.days);
+    const stateText = { can: "今日可打卡", signed: "今日已打卡", draw: "今日抽奖日",
+        notSign: "活动未开始", unknown: "状态未知" }[before.state] || before.state;
+    log(stateText + "，当前积分 " + before.point + "，已连签 " + before.days + " 天");
 
     if (before.state === "signed") {
         notify("拼多多今日已打卡", summary(before) + ageWarnSuffix(st));
@@ -412,7 +413,7 @@ async function cron() {
     } catch (e) {
         return notify("拼多多打卡失败", errText(e));
     }
-    log("manual_sign HTTP=" + signRes.status + " code=" + respCode(signRes.json));
+    log("打卡请求已提交（HTTP " + signRes.status + "），复查结果中");
 
     if (isAuthFail(signRes.json)) return notifyAuthFail(st);
     if (isFailed(signRes)) {
@@ -441,6 +442,8 @@ async function cron() {
         parts.push("积分 " + after.point);
     }
     if (after.days !== null) parts.push("连签 " + after.days + " 天");
+    if (after.days !== null && after.days % 7 === 6) parts.push("明天抽奖日");
+    log("打卡成功：" + parts.join("，"));
     if (!parts.length && toast) parts.push(toast);
     notify("拼多多打卡成功", parts.join(" · ") + ageWarnSuffix(st));
     markDone(st, "signed");
