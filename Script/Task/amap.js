@@ -3,19 +3,22 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.1.1（2026-12-20）
+版本: v1.2.0（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.1.1';
+const VERSION = 'v1.2.0';
 const CK_KEY = 'GD_Val';
-// 只签 APP 端：微信/支付宝旧活动已下线（2026-12-20 实测活动数据异常），
-// 且三端签到状态已统一，APP 签完三端同步完成。脚本走的活动与 App 内
-// 手动签到是两条渠道，今天各得 3 里程，故保留现参数不换。
+// 两条签到渠道各得一份里程（2026-12-20 实测同日各 +3），都自动签、逐条汇报：
+// 旧渠道走 alice 活动，新渠道是 App 会员福利中心的 car-place 活动。
+// 微信/支付宝旧活动已下线，三端状态与会员中心统一，不再单独签。
 const ENDS = [
-  { name: 'APP端', node: 'Amap', channel: 'amap', actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN' },
+  { name: '旧渠道', host: 'm5.amap.com', node: 'Amap', channel: 'amap',
+    actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN', signPath: '/ws/alice/activity/daily_sign/do_sign' },
+  { name: '会员中心', host: 'm5-zb.amap.com', node: 'amap', channel: 'amap',
+    actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN', signPath: '/ws/car-place/activity/daily_sign/do_sign' },
 ];
 const SIGN_SALT = '@oEEln6dQJK7lRfGxQjlyGthZ4loXcRHR';
 const RSA_MODULUS = 'bef300cfa40f68ae05c916b6595e36c44d5a5d688955dba02eab8ebe577a254a29b2401a537ca10a2942dc680f9c679a1750167ba35683563ec811a74128e1f67820d4c9d7c9f4f00180b76e5baebcb3c8eb6ea415336bf330ee85dac5bfdb759ce2f6acd117b3f7d3825a0aa712722f9b142e33896b28ed3072f5f4dba89cd9';
@@ -121,7 +124,7 @@ function buildRequest(path, extra, ck, end) {
     sign,
   }, extra);
   return {
-    url: `https://m5.amap.com${path}?${query}`,
+    url: `https://${end.host}${path}?${query}`,
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
       'User-Agent': UA,
@@ -173,7 +176,7 @@ async function signOneEnd(end, ck) {
   const award = today.award && today.award.amount != null ? `，奖励 ${today.award.amount} 里程` : '';
   if (Number(today.isSign) === 1) return `✅ ${end.name}：今日已签到（${today.date}${award}）`;
 
-  const done = await post(buildRequest('/ws/alice/activity/daily_sign/do_sign', {
+  const done = await post(buildRequest(end.signPath, {
     playID: end.playID,
     signTerm: daily.signTerm,
     signType: '1',
