@@ -3,22 +3,19 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.2.4（2026-12-20）
+版本: v1.2.5（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.2.4';
+const VERSION = 'v1.2.5';
 const CK_KEY = 'GD_Val';
-// 两条签到渠道各得一份里程（2026-12-20 实测同日各 +3），都自动签、逐条汇报：
-// 旧渠道走 alice 活动，新渠道是会员福利中心的 car-place 活动。
-// 微信/支付宝旧活动已下线，三端状态与会员中心统一，不再单独签。
+// 只签旧渠道：会员中心渠道的活动参数在加密请求体内，抓包无法还原，
+// 参数未确认前不瞎猜、不上线，避免每天误报失败。
 const ENDS = [
   { name: '旧渠道', host: 'm5.amap.com', node: 'Amap', channel: 'amap',
     actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN', signPath: '/ws/alice/activity/daily_sign/do_sign' },
-  { name: '会员中心', host: 'm5-zb.amap.com', node: 'amap', channel: 'vip',
-    actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN', signPath: '/ws/car-place/activity/daily_sign/do_sign' },
 ];
 const SIGN_SALT = '@oEEln6dQJK7lRfGxQjlyGthZ4loXcRHR';
 const RSA_MODULUS = 'bef300cfa40f68ae05c916b6595e36c44d5a5d688955dba02eab8ebe577a254a29b2401a537ca10a2942dc680f9c679a1750167ba35683563ec811a74128e1f67820d4c9d7c9f4f00180b76e5baebcb3c8eb6ea415336bf330ee85dac5bfdb759ce2f6acd117b3f7d3825a0aa712722f9b142e33896b28ed3072f5f4dba89cd9';
