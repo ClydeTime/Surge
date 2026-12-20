@@ -3,7 +3,7 @@
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
 适配: MartinsKing
-版本: v1.0.1（2026-12-20）
+版本: v1.0.2（2026-12-20）
 
 用法: 开启 GetCookie，App 会员中心抓 txspCookie，网页版刷新抓
 txspRefreshCookie、txspRefreshBody，抓完关闭；每天 05:00 自动签到。
@@ -140,7 +140,9 @@ async function refreshByApp() {
       JSON.stringify({ vuid: Number(vuid) || vuid, vusession: sess, vurefresh: rt }));
     const d = obj.data || obj;
     if (!d || !d.vusession) {
-      console.log("[腾讯视频] App 续期失败，尝试网页刷新通道");
+      const err = (obj && (obj.ret ?? obj.errcode ?? (obj.data && obj.data.errcode))) ?? "无返回码";
+      const msg = (obj && (obj.msg || obj.message || (obj.data && obj.data.msg))) || "";
+      console.log(`[腾讯视频] App 续期失败（返回码 ${err}${msg ? "，" + msg : ""}），尝试网页刷新通道`);
       return false;
     }
     for (const n of ["vqq_vusession", "v_vusession", "vusession"]) {
@@ -293,7 +295,7 @@ async function claimTicket(monthly) {
 }
 
 async function run() {
-  console.log("[腾讯视频] 版本 v1.0.1，开始执行签到");
+  console.log("[腾讯视频] 版本 v1.0.2，开始执行签到");
   if (!cookie) {
     notify("腾讯视频签到失败", "未抓取 CK，请开启抓取模块后打开 App 会员中心");
     return;
