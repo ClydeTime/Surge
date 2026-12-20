@@ -3,7 +3,7 @@
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
 适配: MartinsKing
-版本: v1.0.4（2026-12-20）
+版本: v1.0.5（2026-12-20）
 
 用法: 开启 GetCookie，进 App 会员中心抓取（多域名增量合并，并收割
 App 续期滚动的令牌），抓完关闭；每天 05:00 自动签到。
@@ -17,6 +17,7 @@ const KEY = {
   skipCheckIn: "isSkipTxspCheckIn",
   lastVideoDate: "txspLastVideoSignDate",
   lastSportsDate: "txspLastSportsSignDate",
+  renewForm: "txspRenewForm",
 };
 const GRADE_REFERER = "https://film.video.qq.com/x/grade/?ptag=user.apho&ovscroll=0&hidetitlebar=1&isDarkMode=1&uiType=REGULAR";
 const SPORTS_REFERER = "https://film.video.qq.com/x/sports-grade/?ovscroll=0&hidetitlebar=1&immersive=1";
@@ -203,7 +204,9 @@ const LOGIN_FORMS = [
 async function refreshByApp() {
   const present = [...parseCookie(cookie).keys()].filter((n) => /vusession|refresh|vurefresh|vuserid/.test(n));
   console.log(`[腾讯视频] 现有登录字段：${present.join("/") || "无"}`);
-  const forms = LOGIN_FORMS.filter((f) => cookieVal(f.vuid) && cookieVal(f.sess) && cookieVal(f.rt));
+  const preferred = read(KEY.renewForm);
+  const forms = LOGIN_FORMS.filter((f) => cookieVal(f.vuid) && cookieVal(f.sess) && cookieVal(f.rt))
+    .sort((a, b) => (b.name === preferred) - (a.name === preferred));
   if (!forms.length) {
     console.log("[腾讯视频] 没有成套的续期字段（vuid/vusession/refresh），跳过 App 续期");
     return false;
@@ -228,6 +231,7 @@ async function refreshByApp() {
       const newRt = d.vurefresh || d.refresh_token;
       if (newRt) for (const n of AUTH_FIELDS.refresh) if (cookieVal(n)) setCookieVal(n, newRt);
       write(KEY.cookie, cookie);
+      write(KEY.renewForm, f.name);
       console.log(`[腾讯视频] 登录态续期成功（${f.name}形态）`);
       return true;
     } catch (e) {
@@ -376,7 +380,7 @@ async function claimTicket(monthly) {
 }
 
 async function run() {
-  console.log("[腾讯视频] 版本 v1.0.4，开始执行签到");
+  console.log("[腾讯视频] 版本 v1.0.5，开始执行签到");
   if (!cookie) {
     notify("腾讯视频签到失败", "未抓取 CK，请开启抓取模块后打开 App 会员中心");
     return;
