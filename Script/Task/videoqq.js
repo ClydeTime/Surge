@@ -1,19 +1,18 @@
 /*
-腾讯视频签到 — Surge 版
+腾讯视频会员 V力值任务 — Surge 版
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
 适配: MartinsKing
-版本: v1.0.6（2026-12-20）
+版本: v1.1.0（2026-12-20）
 
 用法: 开启 GetCookie，进 App 会员中心抓取，抓完关闭；
-每天 05:00 自动续期签到。
+每天 05:00 自动续期，做 V力值活跃任务并汇报每一项。
 */
 
 const KEY = {
   cookie: "txspCookie",
   monthTicketDay: "dayOfGetMonthTicket",
   skipCheckIn: "isSkipTxspCheckIn",
-  lastVideoDate: "txspLastVideoSignDate",
   lastSportsDate: "txspLastSportsSignDate",
   renewForm: "txspRenewForm",
 };
@@ -124,8 +123,8 @@ function capture() {
   write(KEY.cookie, merged);
   if (identityOf(old) !== identityOf(merged)) {
     const hasRt = !!pickField(merged, "refresh").value;
-    console.log(`[腾讯视频] 登录态已更新（${hasRt ? "含续期令牌" : "只有会话令牌"}）`);
-    notify("腾讯视频 CK 已更新", hasRt ? "含续期令牌，抓完请关闭抓取模块" : "只有会话令牌，建议再进一次会员中心");
+    console.log(`[腾讯视频V力值] 登录态已更新（${hasRt ? "含续期令牌" : "只有会话令牌"}）`);
+    notify("腾讯视频V力值 CK 已更新", hasRt ? "含续期令牌，抓完请关闭抓取模块" : "只有会话令牌，建议再进一次会员中心");
   }
 }
 
@@ -162,7 +161,7 @@ async function refreshByApp() {
   const forms = LOGIN_FORMS.filter((f) => cookieVal(f.vuid) && cookieVal(f.sess) && cookieVal(f.rt))
     .sort((a, b) => (b.name === preferred) - (a.name === preferred));
   if (!forms.length) {
-    console.log("[腾讯视频] 登录态不完整，无法续期，请重新抓 CK");
+    console.log("[腾讯视频V力值] 登录态不完整，无法续期，请重新抓 CK");
     return false;
   }
   let lastErr = "";
@@ -185,14 +184,14 @@ async function refreshByApp() {
       if (newRt) for (const n of AUTH_FIELDS.refresh) if (cookieVal(n)) setCookieVal(n, newRt);
       write(KEY.cookie, cookie);
       write(KEY.renewForm, f.name);
-      console.log("[腾讯视频] 登录态续期成功");
+      console.log("[腾讯视频V力值] 登录态续期成功");
       return true;
     } catch (e) {
       lastErr = e.message;
     }
   }
   write(KEY.cookie, cookie);
-  console.log(`[腾讯视频] 登录态续期失败（${lastErr}），沿用原登录态`);
+  console.log(`[腾讯视频V力值] 登录态续期失败（${lastErr}），沿用原登录态`);
   return false;
 }
 
@@ -222,49 +221,77 @@ function findTask(obj, title) {
   return list.find((t) => t && t.task_maintitle === title) || null;
 }
 
-// 返回 { state: success|already|full|skip|fail, text }
-async function videoCheckIn() {
-  if (parseBool(read(KEY.skipCheckIn))) return { state: "skip", text: "视频签到已按设置跳过" };
-  if (read(KEY.lastVideoDate) === today()) return { state: "already", text: "视频今日已签到" };
+// V力值活跃任务:签到和手机看视频可自动完成/领取,其余汇报状态
+const ACTIVE_TASKS = ["赠送好友福袋", "消费积分兑好物", "访问爱玩小游戏专区"];
+async function vScoreTasks() {
+  const parts = [];
+  let state = "already";
+  let list = null;
   try {
-    const list = await readTaskList("1", null, GRADE_REFERER);
-    const limit = list.limit_info || {};
-    if (typeof limit.month_limit === "number" && limit.month_limit > 0 &&
-        typeof limit.month_received_score === "number" && limit.month_received_score >= limit.month_limit) {
-      return { state: "full", text: `本月 V 力值已满 ${limit.month_limit}` };
-    }
-    const task = findTask(list, "VIP会员每日签到");
-    if (task && task.task_status) {
-      write(KEY.lastVideoDate, today());
-      return { state: "already", text: "视频今日已签到" };
-    }
+    list = await readTaskList("1", null, GRADE_REFERER);
   } catch (e) {
-    console.log(`[腾讯视频] 任务列表获取失败，直接尝试签到：${e.message}`);
+    console.log(`[腾讯视频V力值] 任务列表获取失败，直接尝试签到：${e.message}`);
   }
-  const obj = await requestJson("get", rpc("CheckIn", {}), { Cookie: cookie, Referer: GRADE_REFERER });
-  if (obj.ret === 0 && obj.check_in_score != null) {
-    write(KEY.lastVideoDate, today());
-    let text = `视频签到 +${obj.check_in_score} V力值`;
-    const award = await watchAward();
-    if (award) text += ` · ${award}`;
-    return { state: "success", text };
-  }
-  if (obj.ret === -2002) {
-    write(KEY.lastVideoDate, today());
-    return { state: "already", text: "视频今日已签到" };
-  }
-  return { state: "fail", text: `视频签到失败${obj.msg ? `：${obj.msg}` : `（ret=${obj.ret}）`}` };
-}
+  const limit = (list && list.limit_info) || {};
+  const monthFull = typeof limit.month_limit === "number" && limit.month_limit > 0 &&
+    typeof limit.month_received_score === "number" && limit.month_received_score >= limit.month_limit;
 
-async function watchAward() {
-  try {
-    const obj = await requestJson("get", rpc("ProvideAward", { task_id: 1 }), { Cookie: cookie, Referer: GRADE_REFERER });
-    if (obj.ret === 0 && obj.check_in_score != null) return `观看任务 +${obj.check_in_score} V力值`;
-    console.log(obj.ret === -2003 ? "[腾讯视频] 观看任务还没完成，奖励暂未领取" : `[腾讯视频] 观看任务未领取（返回码 ${obj.ret}）`);
-  } catch (e) {
-    console.log(`[腾讯视频] 观看任务异常：${e.message}`);
+  // VIP会员每日签到
+  const signTask = list && findTask(list, "VIP会员每日签到");
+  if (parseBool(read(KEY.skipCheckIn))) {
+    parts.push("每日签到已按设置跳过");
+  } else if (monthFull) {
+    parts.push(`本月 V力值已满 ${limit.month_limit}，签到跳过`);
+  } else if (signTask && signTask.task_status) {
+    parts.push("每日签到已完成");
+  } else {
+    const obj = await requestJson("get", rpc("CheckIn", {}), { Cookie: cookie, Referer: GRADE_REFERER });
+    if (obj.ret === 0 && obj.check_in_score != null) {
+      parts.push(`每日签到 +${obj.check_in_score} V力值`);
+      state = "success";
+    } else if (obj.ret === -2002) {
+      parts.push("每日签到已完成");
+    } else {
+      parts.push(`每日签到失败${obj.msg ? `：${obj.msg}` : `（返回码 ${obj.ret}）`}`);
+      state = "fail";
+    }
   }
-  return "";
+
+  // 手机看视频:每次都尝试领取并汇报,不因签到已完成而跳过
+  const watchTask = list && findTask(list, "手机看视频");
+  if (watchTask && watchTask.task_status) {
+    parts.push("手机看视频已完成");
+    console.log("[腾讯视频V力值] 手机看视频：已完成");
+  } else {
+    const taskId = (watchTask && watchTask.task_id) || 1;
+    try {
+      const obj = await requestJson("get", rpc("ProvideAward", { task_id: taskId }), { Cookie: cookie, Referer: GRADE_REFERER });
+      if (obj.ret === 0 && obj.check_in_score != null) {
+        parts.push(`手机看视频 +${obj.check_in_score} V力值`);
+        console.log(`[腾讯视频V力值] 手机看视频：已领取 +${obj.check_in_score} V力值`);
+        if (state !== "fail") state = "success";
+      } else {
+        parts.push("手机看视频未完成");
+        console.log("[腾讯视频V力值] 手机看视频：未完成（看满60分钟+5，120分钟+10）");
+      }
+    } catch (e) {
+      parts.push("手机看视频状态未知");
+      console.log(`[腾讯视频V力值] 手机看视频：领取异常 ${e.message}`);
+    }
+  }
+
+  // 其余活跃任务汇报状态(消费积分兑好物月限1次)
+  if (list) {
+    for (const title of ACTIVE_TASKS) {
+      const t = findTask(list, title);
+      if (!t) continue;
+      const done = !!t.task_status;
+      const note = !done && title === "消费积分兑好物" ? "（月限1次）" : "";
+      parts.push(`${title}${done ? "已完成" : "未完成"}${note}`);
+      console.log(`[腾讯视频V力值] ${title}：${done ? "已完成" : "未完成"}${note}`);
+    }
+  }
+  return { state, text: parts.join(" · ") };
 }
 
 async function sportsCheckIn() {
@@ -277,7 +304,7 @@ async function sportsCheckIn() {
       return { state: "already", text: "体育今日已签到" };
     }
   } catch (e) {
-    console.log(`[腾讯视频] 体育任务列表获取失败，直接尝试签到：${e.message}`);
+    console.log(`[腾讯视频V力值] 体育任务列表获取失败，直接尝试签到：${e.message}`);
   }
   const obj = await requestJson("get", rpc("CheckIn", { task_id: 8006 }), { Cookie: cookie, Referer: SPORTS_REFERER });
   if (obj.ret === 0 && obj.check_in_score != null) {
@@ -304,9 +331,9 @@ async function claimTicket(monthly) {
 }
 
 async function run() {
-  console.log("[腾讯视频] 版本 v1.0.6，开始执行签到");
+  console.log("[腾讯视频V力值] 版本 v1.1.0，开始执行 V力值任务");
   if (!cookie) {
-    notify("腾讯视频签到失败", "未抓取 CK，请开启抓取模块后打开 App 会员中心");
+    notify("腾讯视频V力值任务失败", "未抓取 CK，请开启抓取模块后打开 App 会员中心");
     return;
   }
   await refreshByApp();
@@ -314,21 +341,21 @@ async function run() {
   try {
     vip = await getVipInfo();
   } catch (e) {
-    notify("腾讯视频签到失败", `网络或接口异常：${e.message}`);
+    notify("腾讯视频V力值任务失败", `网络或接口异常：${e.message}`);
     return;
   }
   if (!vip) {
-    notify("腾讯视频 CK 已失效", "请开启抓取模块重新抓取，抓完关闭");
+    notify("腾讯视频V力值 CK 已失效", "请开启抓取模块重新抓取，抓完关闭");
     return;
   }
   if (!vip.isVip && !vip.isSportsVip) {
-    notify("腾讯视频签到跳过", "当前账号不是视频或体育会员");
+    notify("腾讯视频V力值任务跳过", "当前账号不是视频或体育会员");
     return;
   }
   const results = [];
   if (vip.isVip) {
-    try { results.push(await videoCheckIn()); }
-    catch (e) { results.push({ state: "fail", text: `视频签到失败：${e.message}` }); }
+    try { results.push(await vScoreTasks()); }
+    catch (e) { results.push({ state: "fail", text: `V力值任务失败：${e.message}` }); }
   }
   if (vip.isSportsVip) {
     try { results.push(await sportsCheckIn()); } catch (e) { results.push({ state: "fail", text: `体育签到失败：${e.message}` }); }
@@ -340,16 +367,16 @@ async function run() {
   }
   const failed = results.some((r) => r.state === "fail");
   const succeeded = results.some((r) => r.state === "success");
-  const title = failed ? (succeeded ? "腾讯视频签到部分失败" : "腾讯视频签到失败")
-    : succeeded ? "腾讯视频签到成功" : "腾讯视频今日已签到";
+  const title = failed ? (succeeded ? "腾讯视频V力值任务部分失败" : "腾讯视频V力值任务失败")
+    : succeeded ? "腾讯视频V力值任务完成" : "腾讯视频V力值任务汇报";
   const vipText = vip.isVip && vip.level != null ? ` · V${vip.level}` : "";
   notify(title, results.map((r) => r.text).join(" · ") + vipText);
 }
 
 // ---------- 入口 ----------
 if (typeof $request !== "undefined" && $request && $request.url) {
-  try { capture(); } catch (e) { console.log(`[腾讯视频] 抓 CK 异常：${e.message}`); }
+  try { capture(); } catch (e) { console.log(`[腾讯视频V力值] 抓 CK 异常：${e.message}`); }
   $done({});
 } else {
-  run().catch((e) => notify("腾讯视频签到失败", e.message)).finally(() => $done({}));
+  run().catch((e) => notify("腾讯视频V力值任务失败", e.message)).finally(() => $done({}));
 }

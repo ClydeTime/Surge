@@ -1,5 +1,5 @@
 #!name=签到合集(MartinsKing)
-#!desc=腾讯视频、喜马拉雅、B站、NGA、贴吧、建行生活、高德、阿里云盘、拼多多每日签到
+#!desc=腾讯视频V力值、喜马拉雅、B站、NGA、贴吧、建行生活、高德、阿里云盘、拼多多每日签到
 #!category= MK
 # 脚本作者：MartinsKing（@ClydeTime）
 # Boxjs订阅：https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/boxjs/boxjs.json
@@ -9,7 +9,7 @@
 B站每日任务 = type=cron,cronexp=30 7 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/BiliBili.js,wake-system=1,timeout=15
 NGA刮墙 = type=cron,cronexp=40 8 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/nga.js,wake-system=1,timeout=60
 贴吧签到 = type=cron,cronexp=0 9 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/TieBa.js,wake-system=1,timeout=60
-腾讯视频签到 = type=cron,cronexp=0 5 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/videoqq.js,wake-system=1,timeout=60
+腾讯视频V力值任务 = type=cron,cronexp=0 5 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/videoqq.js,wake-system=1,timeout=60
 喜马拉雅签到 = type=cron,cronexp=35 8 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/xmly.js,wake-system=1,timeout=60
 建行生活签到 = type=cron,cronexp=17 7 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/CCBLife.js,wake-system=1,timeout=60
 高德打车签到 = type=cron,cronexp=1 0,9 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/amap.js,wake-system=1,timeout=60
