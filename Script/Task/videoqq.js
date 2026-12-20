@@ -3,7 +3,7 @@
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
 适配: MartinsKing
-版本: v1.0.3（2026-12-20）
+版本: v1.0.4（2026-12-20）
 
 用法: 开启 GetCookie，进 App 会员中心抓取（多域名增量合并，并收割
 App 续期滚动的令牌），抓完关闭；每天 05:00 自动签到。
@@ -134,7 +134,8 @@ function saveMerged(merged, via) {
   if (!hasAuth(merged) || merged === old) return;
   write(KEY.cookie, merged);
   const hasRt = !!pickField(merged, "refresh").value;
-  console.log(`[腾讯视频] 已从${via}更新登录态（${hasRt ? "含续期令牌" : "只有会话令牌"}）`);
+  const fields = [...parseCookie(merged).keys()].filter((n) => /vusession|refresh|vurefresh|vuserid/.test(n));
+  console.log(`[腾讯视频] 已从${via}更新登录态（${hasRt ? "含续期令牌" : "只有会话令牌"}，字段 ${fields.join("/") || "无"}）`);
   if (identityOf(old) !== identityOf(merged)) {
     notify("腾讯视频 CK 已更新", hasRt ? "含续期令牌，抓完请关闭抓取模块" : "只有会话令牌，建议再进一次会员中心");
   }
@@ -167,10 +168,7 @@ function capture() {
     write(KEY.refreshCookie, incoming);
     write(KEY.refreshBody, $request.body);
   }
-  if (!hasAuth(incoming)) {
-    console.log(`[腾讯视频] ${host} 的请求没带登录字段，跳过`);
-    return;
-  }
+  if (!hasAuth(incoming)) return; // 不带登录字段的普通请求,静默跳过
   saveMerged(mergeCookie(read(KEY.cookie), incoming), host);
 }
 
@@ -187,47 +185,58 @@ function setCookieVal(name, value) {
   else cookie = `${cookie}; ${name}=${value}`;
 }
 // vusession 约 2 小时过期，签到前先用 App 账号网关续期（vuid+vusession+vurefresh）
+const RENEW_HEADERS = {
+  "Content-Type": "application/json",
+  Accept: "application/json, text/plain, */*",
+  "Accept-Language": "zh-CN,zh;q=0.9",
+  Origin: "https://film.video.qq.com",
+  Referer: "https://film.video.qq.com/",
+  "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+};
+// 三种登录形态的字段必须成套使用:合并抓取后旧形态的过期字段可能还留着,
+// 混搭(新会话+旧令牌)会被服务端拒(实测返回码 20607),所以逐套尝试。
+const LOGIN_FORMS = [
+  { name: "QQ", vuid: "vqq_vuserid", sess: "vqq_vusession", rt: "vqq_refresh_token" },
+  { name: "手机号", vuid: "v_vuserid", sess: "v_vusession", rt: "v_vurefresh" },
+  { name: "微信/网页", vuid: "vuserid", sess: "vusession", rt: "refresh_token" },
+];
 async function refreshByApp() {
-  const vuid = cookieVal("vqq_vuserid") || cookieVal("v_vuserid") || cookieVal("vuserid");
-  const sess = cookieVal("vqq_vusession") || cookieVal("v_vusession") || cookieVal("vusession");
-  const rt = cookieVal("vqq_refresh_token") || cookieVal("v_vurefresh") ||
-    cookieVal("vurefresh") || cookieVal("refresh_token");
-  if (!vuid || !sess || !rt) {
-    console.log("[腾讯视频] Cookie 缺续期字段（vuid/vusession/refresh），跳过 App 续期");
+  const present = [...parseCookie(cookie).keys()].filter((n) => /vusession|refresh|vurefresh|vuserid/.test(n));
+  console.log(`[腾讯视频] 现有登录字段：${present.join("/") || "无"}`);
+  const forms = LOGIN_FORMS.filter((f) => cookieVal(f.vuid) && cookieVal(f.sess) && cookieVal(f.rt));
+  if (!forms.length) {
+    console.log("[腾讯视频] 没有成套的续期字段（vuid/vusession/refresh），跳过 App 续期");
     return false;
   }
-  try {
-    const resp = await request("post",
-      "https://pbaccess.video.qq.com/trpc.anywhere_door.account.Account/Refresh?vplatform=5",
-      { Cookie: cookie, "Content-Type": "application/json" },
-      JSON.stringify({ vuid: Number(vuid) || vuid, vusession: sess, vurefresh: rt }));
-    let obj = {};
-    try { obj = JSON.parse(resp.body); } catch (e) { /* 非 JSON 按失败处理 */ }
-    cookie = mergeSetCookie(cookie, resp.headers);
-    write(KEY.cookie, cookie);
-    const d = obj.data || obj;
-    if (!d || !d.vusession) {
-      const err = (obj && (obj.ret ?? obj.errcode ?? (obj.data && obj.data.errcode))) ?? "无返回码";
-      const msg = (obj && (obj.msg || obj.message || (obj.data && obj.data.msg))) || "";
-      console.log(`[腾讯视频] App 续期失败（返回码 ${err}${msg ? "，" + msg : ""}），尝试网页刷新通道`);
-      return false;
-    }
-    for (const n of ["vqq_vusession", "v_vusession", "vusession"]) {
-      if (cookieVal(n)) setCookieVal(n, d.vusession);
-    }
-    const newRt = d.vurefresh || d.refresh_token;
-    if (newRt) {
-      for (const n of ["vqq_refresh_token", "v_vurefresh", "vurefresh", "refresh_token"]) {
-        if (cookieVal(n)) setCookieVal(n, newRt);
+  for (const f of forms) {
+    try {
+      const resp = await request("post",
+        "https://pbaccess.video.qq.com/trpc.anywhere_door.account.Account/Refresh?vplatform=5",
+        { Cookie: cookie, ...RENEW_HEADERS },
+        JSON.stringify({ vuid: Number(cookieVal(f.vuid)) || cookieVal(f.vuid), vusession: cookieVal(f.sess), vurefresh: cookieVal(f.rt) }));
+      let obj = {};
+      try { obj = JSON.parse(resp.body); } catch (e) { /* 非 JSON 按失败处理 */ }
+      cookie = mergeSetCookie(cookie, resp.headers);
+      const d = obj.data || obj;
+      if (!d || !d.vusession) {
+        const err = (obj && (obj.ret ?? obj.errcode ?? (obj.data && obj.data.errcode))) ?? "无返回码";
+        const msg = (obj && (obj.msg || obj.message || (obj.data && obj.data.msg))) || "";
+        console.log(`[腾讯视频] ${f.name}形态续期失败（返回码 ${err}${msg ? "，" + msg : ""}）`);
+        continue;
       }
+      for (const n of AUTH_FIELDS.sess) if (cookieVal(n)) setCookieVal(n, d.vusession);
+      const newRt = d.vurefresh || d.refresh_token;
+      if (newRt) for (const n of AUTH_FIELDS.refresh) if (cookieVal(n)) setCookieVal(n, newRt);
+      write(KEY.cookie, cookie);
+      console.log(`[腾讯视频] 登录态续期成功（${f.name}形态）`);
+      return true;
+    } catch (e) {
+      console.log(`[腾讯视频] ${f.name}形态续期异常：${e.message}`);
     }
-    write(KEY.cookie, cookie);
-    console.log("[腾讯视频] 登录态续期成功");
-    return true;
-  } catch (e) {
-    console.log(`[腾讯视频] App 续期异常，尝试网页刷新通道：${e.message}`);
-    return false;
   }
+  write(KEY.cookie, cookie);
+  console.log("[腾讯视频] App 续期全失败，尝试网页刷新通道");
+  return false;
 }
 
 async function refreshSession() {
@@ -238,7 +247,7 @@ async function refreshSession() {
   try {
     const resp = await request("post",
       "https://pbaccess.video.qq.com/trpc.video_account_login.web_login_trpc.WebLoginTrpc/NewRefresh",
-      { Cookie: refreshCookie, Origin: "https://v.qq.com", Referer: "https://v.qq.com/", "Content-Type": "application/json" },
+      { Cookie: refreshCookie, ...RENEW_HEADERS },
       refreshBody);
     let obj = {};
     try { obj = JSON.parse(resp.body); } catch (e) { /* 非 JSON 按失败处理 */ }
@@ -367,7 +376,7 @@ async function claimTicket(monthly) {
 }
 
 async function run() {
-  console.log("[腾讯视频] 版本 v1.0.3，开始执行签到");
+  console.log("[腾讯视频] 版本 v1.0.4，开始执行签到");
   if (!cookie) {
     notify("腾讯视频签到失败", "未抓取 CK，请开启抓取模块后打开 App 会员中心");
     return;
