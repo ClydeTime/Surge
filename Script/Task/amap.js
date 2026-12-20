@@ -3,16 +3,16 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.2.0（2026-12-20）
+版本: v1.2.1（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.2.0';
+const VERSION = 'v1.2.1';
 const CK_KEY = 'GD_Val';
 // 两条签到渠道各得一份里程（2026-12-20 实测同日各 +3），都自动签、逐条汇报：
-// 旧渠道走 alice 活动，新渠道是 App 会员福利中心的 car-place 活动。
+// 旧渠道走 alice 活动，新渠道是会员福利中心的 car-place 活动。
 // 微信/支付宝旧活动已下线，三端状态与会员中心统一，不再单独签。
 const ENDS = [
   { name: '旧渠道', host: 'm5.amap.com', node: 'Amap', channel: 'amap',
@@ -52,7 +52,7 @@ function captureCredential() {
     ck = { userId: obj.userId, adiu: obj.deviceId, sessionid: obj.sessionId };
     from = '小程序';
   } else if (typeof $response !== 'undefined' && $response.body) {
-    // APP 端：响应体带 uid/adiu，sessionid 在请求头或 Cookie 里
+    // 响应体带 uid/adiu，sessionid 在请求头或 Cookie 里
     let content = {};
     try { content = (JSON.parse($response.body) || {}).content || {}; } catch (e) { return; }
     const headers = {};
