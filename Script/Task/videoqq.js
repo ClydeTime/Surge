@@ -3,7 +3,7 @@
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
 适配: MartinsKing
-版本: v1.2.1（2026-12-20）
+版本: v1.2.2（2026-12-20）
 
 用法: 开启 GetCookie，进 App 会员中心抓取，抓完关闭；
 每天 05:00 自动续期，做 V力值活跃任务并汇报每一项。
@@ -387,7 +387,7 @@ async function claimTicket(monthly) {
 }
 
 async function run() {
-  console.log("[腾讯视频V力值] 版本 v1.2.1，开始执行 V力值任务");
+  console.log("[腾讯视频V力值] 版本 v1.2.2，开始执行 V力值任务");
   if (!cookie) {
     notify("腾讯视频V力值任务失败", "未抓取 CK，请开启抓取模块后打开 App 会员中心");
     return;
@@ -424,8 +424,14 @@ async function run() {
   const failed = results.some((r) => r.state === "fail");
   const succeeded = results.some((r) => r.state === "success");
   const title = failed ? "腾讯视频V力值任务失败" : "腾讯视频V力值任务";
-  const vipText = vip.isVip && vip.level != null ? `\n您当前的会员等级为 V${vip.level}` : "";
-  notify(title, results.map((r) => r.text).join("\n") + vipText);
+  const vipLine = vip.isVip && vip.level != null ? `🏅 您当前的会员等级为 V${vip.level}\n` : "";
+  const mark = (line) => /失败/.test(line) ? `❌ ${line}`
+    : /未完成/.test(line) ? `⏳ ${line}`
+    : /未知|异常/.test(line) ? `⚠️ ${line}`
+    : /跳过|已满/.test(line) ? `➖ ${line}`
+    : `✅ ${line}`;
+  const body = results.map((r) => r.text.split("\n").map(mark).join("\n")).join("\n");
+  notify(title, vipLine + body);
 }
 
 // ---------- 入口 ----------
