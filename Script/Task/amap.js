@@ -3,23 +3,31 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.3.4（2026-12-20）
+版本: v1.4.0（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.3.4';
+const VERSION = 'v1.4.0';
 const CK_KEY = 'GD_Val';
-// 只签旧渠道。会员中心渠道参数已确认（活动 5Xb6fVEpEXs / playID 5Xb6fVQMzVS /
-// channel h5_common），但查询仍返回 202，差异未定位前不上线，避免每天误报。
+// 两条渠道各得一份里程（2026-12-20 实测同日各 +3），都自动签、逐条汇报。
+// 会员中心参数来自 2026-12-20 页面抓包：活动「【2026】福利中心签到活动」，
+// channel=h5_common（页面 JS getCommonParams），node=amap。
+// 此前查询返回 202 的差异：真实请求体带设备字段 cifa（约 200 字符）/div/dibv，
+// 脚本没带，请求体短约 360 字节。cifa 等字段在抓 CK 的响应里就有，顺带存下。
 const ENDS = [
   { name: '旧渠道', host: 'm5.amap.com', node: 'Amap', channel: 'amap',
     actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN', signPath: '/ws/alice/activity/daily_sign/do_sign' },
+  { name: '会员中心', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
+    actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
+    needsDevice: true },
 ];
 const SIGN_SALT = '@oEEln6dQJK7lRfGxQjlyGthZ4loXcRHR';
 const RSA_MODULUS = 'bef300cfa40f68ae05c916b6595e36c44d5a5d688955dba02eab8ebe577a254a29b2401a537ca10a2942dc680f9c679a1750167ba35683563ec811a74128e1f67820d4c9d7c9f4f00180b76e5baebcb3c8eb6ea415336bf330ee85dac5bfdb759ce2f6acd117b3f7d3825a0aa712722f9b142e33896b28ed3072f5f4dba89cd9';
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_6_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 amap/12.13.1.2034 AliApp(amap/12.13.1.2034) NetType/WiFi';
+// 会员中心是新版 H5，UA 版本与页面抓包对齐（不带设备标识串）
+const UA_MEMBER = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 amap/17.06.1.2019 AliApp(amap/17.06.1.2019) NetType/WiFi';
 
 function notify(title, body) {
   $notification.post(title, '', body || '');
@@ -60,19 +68,26 @@ function captureCredential() {
       if (m) sessionid = m[1];
     }
     ck = { userId: content.uid, adiu: content.adiu, sessionid };
+    // 会员中心要的设备字段就在这个响应里，顺带存（cifa/div/dibv/adcode）
+    ['cifa', 'div', 'dibv'].forEach((k) => { if (content[k]) ck[k] = content[k]; });
+    if (content.adcode) ck.adcode = String(content.adcode);
     from = '高德地图';
   }
   if (!ck || !ck.userId || !ck.adiu || !ck.sessionid || String(ck.sessionid).length <= 30) {
     console.log('本次请求未带完整登录信息，未抓取');
     return;
   }
-  const value = JSON.stringify(ck);
+  // 与已存的合并：本次没抓到的字段（如设备字段）保留旧值，不冲掉
+  let old = {};
+  try { old = JSON.parse($persistentStore.read(CK_KEY) || '{}') || {}; } catch (e) { old = {}; }
+  const merged = Object.assign({}, old, ck);
+  const value = JSON.stringify(merged);
   if ($persistentStore.read(CK_KEY) === value) {
     console.log('登录信息已是最新，无需更新');
     return;
   }
   $persistentStore.write(value, CK_KEY);
-  console.log(`CK 获取成功，来源：${from}`);
+  console.log(`CK 获取成功，来源：${from}${merged.cifa ? '，设备字段已存' : ''}`);
   notify('高德打车签到', `✅ CK 获取成功（来源：${from}），可关闭 GetCookie`);
 }
 
@@ -120,16 +135,31 @@ function buildRequest(path, extra, ck, end, channelOverride) {
     actID: end.actID,
     node: end.node,
     sign,
-  }, end.body || {}, extra);
-  if (end.body) { delete bodyObj.dip; delete bodyObj.node; }
+  }, end.needsDevice ? {
+    // 会员中心公共参数按页面 JS getCommonParams 对齐，设备字段用抓 CK 时存的
+    bizVersion: '100100',
+    h5version: '10.10.16',
+    adcode: ck.adcode || '',
+    adCode: ck.adcode || '',
+    app_lang: 'zh-Hans',
+    biz_lang: 'zh-Hans',
+    i18n_tz_offset: '28800000',
+    i18n_zone: '156',
+    cifa: ck.cifa || '',
+    div: ck.div || '',
+    dibv: ck.dibv || '',
+  } : {}, extra);
+  if (end.needsDevice) { delete bodyObj.dip; }
   return {
     url: `https://${end.host}${path}?${query}`,
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
-      'User-Agent': UA,
+      'User-Agent': end.needsDevice ? UA_MEMBER : UA,
       sessionid: ck.sessionid,
       ...(end.host === 'm5-zb.amap.com'
         ? { Origin: 'https://dache.amap.com', Referer: 'https://dache.amap.com/',
+            Accept: 'application/json, text/plain, */*',
+            'Accept-Language': 'zh-CN,zh-Hans;q=0.9',
             Cookie: `sessionid=${ck.sessionid}` } : {}),
     },
     body: `in=${encodeURIComponent(xxteaEncrypt(form(bodyObj), key))}`,
@@ -173,6 +203,9 @@ async function queryToday(end, ck) {
 }
 
 async function signOneEnd(end, ck) {
+  if (end.needsDevice && !ck.cifa) {
+    return `⚠️ ${end.name}：还没抓到设备字段，开启 GetCookie 进福利中心一次即可`;
+  }
   const { daily, today, error } = await queryToday(end, ck);
   if (error) return `❌ ${end.name}：${error}`;
   const award = today.award && today.award.amount != null ? `，奖励 ${today.award.amount} 里程` : '';
