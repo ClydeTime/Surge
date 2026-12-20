@@ -3,20 +3,19 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.1.0（2026-12-20）
+版本: v1.1.1（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.1.0';
+const VERSION = 'v1.1.1';
 const CK_KEY = 'GD_Val';
-// 三端各有独立活动参数，任意一端抓的 CK 可签三端（上游 2026-01-03 版
-// 把微信/支付宝两端注释掉了，现恢复三端逐个签、逐个汇报）
+// 只签 APP 端：微信/支付宝旧活动已下线（2026-12-20 实测活动数据异常），
+// 且三端签到状态已统一，APP 签完三端同步完成。脚本走的活动与 App 内
+// 手动签到是两条渠道，今天各得 3 里程，故保留现参数不换。
 const ENDS = [
   { name: 'APP端', node: 'Amap', channel: 'amap', actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN' },
-  { name: '微信端', node: 'wechatMP', channel: 'h5_common', actID: '53A31cHhhPJ', playID: '53A3fQm9AM7' },
-  { name: '支付宝端', node: 'alipayMini', channel: 'alipay_mini', actID: '53wHnt77TQ5', playID: '53wHtx24q7u' },
 ];
 const SIGN_SALT = '@oEEln6dQJK7lRfGxQjlyGthZ4loXcRHR';
 const RSA_MODULUS = 'bef300cfa40f68ae05c916b6595e36c44d5a5d688955dba02eab8ebe577a254a29b2401a537ca10a2942dc680f9c679a1750167ba35683563ec811a74128e1f67820d4c9d7c9f4f00180b76e5baebcb3c8eb6ea415336bf330ee85dac5bfdb759ce2f6acd117b3f7d3825a0aa712722f9b142e33896b28ed3072f5f4dba89cd9';
