@@ -3,12 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.0.0（2026-12-19）
+版本: v1.0.1（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
+const VERSION = 'v1.0.1';
 const CK_KEY = 'GD_Val';
 const DONE_KEY = 'GD_Val_lastSign';
 // 上游 2026-01-03 更新：三端统一，只签 APP 端
@@ -34,7 +35,7 @@ function todayLabel() {
 }
 
 // ---------- 抓 CK ----------
-function capture() {
+function captureCredential() {
   const req = $request || {};
   if (!req.url || req.method === 'OPTIONS') return;
   let ck = null;
@@ -64,11 +65,18 @@ function capture() {
     ck = { userId: content.uid, adiu: content.adiu, sessionid };
     from = '高德地图';
   }
-  if (!ck || !ck.userId || !ck.adiu || !ck.sessionid || String(ck.sessionid).length <= 30) return;
+  if (!ck || !ck.userId || !ck.adiu || !ck.sessionid || String(ck.sessionid).length <= 30) {
+    console.log('本次请求未带完整登录信息，未抓取');
+    return;
+  }
   const value = JSON.stringify(ck);
-  if ($persistentStore.read(CK_KEY) === value) return; // 同一 CK 不重复通知
+  if ($persistentStore.read(CK_KEY) === value) {
+    console.log('登录信息已是最新，无需更新');
+    return;
+  }
   $persistentStore.write(value, CK_KEY);
-  notify('高德打车 CK 获取成功', `来源：${from}，可关闭 GetCookie`);
+  console.log(`CK 获取成功，来源：${from}`);
+  notify('高德打车签到', `✅ CK 获取成功（来源：${from}），可关闭 GetCookie`);
 }
 
 // ---------- 请求构造 ----------
@@ -139,7 +147,7 @@ function post(req) {
 }
 
 function isAuthFail(message) {
-  return /登录|登陆|会话|session|过期|失效|未授权|unauthor/i.test(String(message || ''));
+  return /not\s*login|login|登录|登陆|会话|session|过期|失效|未授权|unauthor/i.test(String(message || ''));
 }
 
 function markDone() {
@@ -147,12 +155,16 @@ function markDone() {
 }
 
 // ---------- 签到 ----------
-async function sign() {
+async function runSignIn() {
   let ck = null;
   try { ck = JSON.parse($persistentStore.read(CK_KEY) || 'null'); } catch (e) { ck = null; }
-  if ($persistentStore.read(DONE_KEY) === todayStr()) return; // 当日已完成，静默
+  if ($persistentStore.read(DONE_KEY) === todayStr()) {
+    console.log('今日已完成签到，跳过');
+    return;
+  }
   if (!ck || !ck.sessionid || String(ck.sessionid).length <= 30) {
-    notify('高德打车签到失败', '未获取 CK，请开启 GetCookie 进打车福利中心抓取');
+    console.log('未获取 CK，请开启 GetCookie 进打车福利中心抓取');
+    notify('高德打车签到', '❌ 未获取 CK，请开启 GetCookie 进打车福利中心抓取');
     return;
   }
 
@@ -161,31 +173,38 @@ async function sign() {
     playIDs: ACT.playID,
   }, ck));
   if (show.error) {
-    notify('高德打车签到失败', `查询失败：${show.error}`);
+    console.log(`查询签到状态失败：${show.error}`);
+    notify('高德打车签到', `❌ 查询失败：${show.error}`);
     return;
   }
   const showObj = show.obj;
   if (String(showObj.code) !== '1') {
     if (isAuthFail(showObj.message)) {
-      notify('高德打车 CK 已失效', '请开启 GetCookie 进打车福利中心重新抓取');
+      console.log('CK 已失效，请开启 GetCookie 进打车福利中心重新抓取');
+      notify('高德打车签到', '❌ CK 已失效，请开启 GetCookie 进打车福利中心重新抓取');
     } else {
-      notify('高德打车签到失败', `查询失败：${showObj.message || `code=${showObj.code}`}`);
+      console.log(`查询签到状态失败：${showObj.message || `code=${showObj.code}`}`);
+      notify('高德打车签到', `❌ 查询失败：${showObj.message || `code=${showObj.code}`}`);
     }
     return;
   }
   const daily = showObj.data && showObj.data.playMap && showObj.data.playMap.dailySign;
   if (!showObj.data || !showObj.data.actID || !daily || !Array.isArray(daily.signList)) {
-    notify('高德打车签到失败', '活动数据异常，活动可能已变更');
+    console.log('活动数据异常，活动可能已变更');
+    notify('高德打车签到', '❌ 活动数据异常，活动可能已变更');
     return;
   }
   const today = daily.signList.find((t) => t && t.date === todayLabel());
   if (!today) {
-    notify('高德打车签到失败', '未找到今日签到数据，活动可能已变更');
+    console.log('未找到今日签到数据，活动可能已变更');
+    notify('高德打车签到', '❌ 未找到今日签到数据，活动可能已变更');
     return;
   }
+  const award = today.award && today.award.amount != null ? `，奖励 ${today.award.amount} 里程` : '';
   if (Number(today.isSign) === 1) {
     markDone();
-    notify('高德打车今日已签到', `${today.date} 已签到`);
+    console.log(`今日已签到（${today.date}${award}）`);
+    notify('高德打车签到', `✅ 今日已签到（${today.date}${award}）`);
     return;
   }
 
@@ -197,20 +216,25 @@ async function sign() {
     div: '',
   }, ck));
   if (done.error) {
-    notify('高德打车签到失败', `签到请求失败：${done.error}`);
+    console.log(`签到请求失败：${done.error}`);
+    notify('高德打车签到', `❌ 签到请求失败：${done.error}`);
     return;
   }
   const doneObj = done.obj;
   if (String(doneObj.code) === '1') {
     markDone();
-    notify('高德打车签到成功', `${today.date} 签到完成`);
+    console.log(`签到成功（${today.date}${award}）`);
+    notify('高德打车签到', `✅ 签到成功（${today.date}${award}）`);
   } else if (/已签|重复/.test(String(doneObj.message || ''))) {
     markDone();
-    notify('高德打车今日已签到', `${today.date} 已签到`);
+    console.log(`今日已签到（${today.date}${award}）`);
+    notify('高德打车签到', `✅ 今日已签到（${today.date}${award}）`);
   } else if (isAuthFail(doneObj.message)) {
-    notify('高德打车 CK 已失效', '请开启 GetCookie 进打车福利中心重新抓取');
+    console.log('CK 已失效，请开启 GetCookie 进打车福利中心重新抓取');
+    notify('高德打车签到', '❌ CK 已失效，请开启 GetCookie 进打车福利中心重新抓取');
   } else {
-    notify('高德打车签到失败', `签到失败：${doneObj.message || `code=${doneObj.code}`}`);
+    console.log(`签到失败：${doneObj.message || `code=${doneObj.code}`}`);
+    notify('高德打车签到', `❌ 签到失败：${doneObj.message || `code=${doneObj.code}`}`);
   }
 }
 
@@ -375,11 +399,12 @@ function md5(input) {
 // ---------- 入口 ----------
 (async () => {
   try {
-    if (typeof $request !== 'undefined') capture();
-    else await sign();
+    console.log(`版本 ${VERSION}，开始执行高德打车签到`);
+    if (typeof $request !== 'undefined') captureCredential();
+    else await runSignIn();
   } catch (e) {
     console.log(`高德打车签到异常：${e && e.message ? e.message : e}`);
-    if (typeof $request === 'undefined') notify('高德打车签到失败', '脚本异常，请查看日志');
+    if (typeof $request === 'undefined') notify('高德打车签到', '❌ 脚本异常，请查看日志');
   } finally {
     $done({});
   }
