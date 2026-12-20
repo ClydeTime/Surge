@@ -3,7 +3,7 @@
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
 适配: MartinsKing
-版本: v1.0.0（2026-12-19）
+版本: v1.0.1（2026-12-20）
 
 用法: 开启 GetCookie，App 会员中心抓 txspCookie，网页版刷新抓
 txspRefreshCookie、txspRefreshBody，抓完关闭；每天 05:00 自动签到。
@@ -70,7 +70,10 @@ async function requestJson(method, url, headers, body) {
   const { status, body: text } = await request(method, url, headers, body);
   let json = null;
   try { json = JSON.parse(text); } catch (e) { /* 非 JSON 按失败处理 */ }
-  if (!json || typeof json !== "object") throw new Error(`接口返回异常（HTTP ${status || "?"}）`);
+  if (!json || typeof json !== "object") {
+    // CheckIn 在 vusession 过期时返回 HTTP 200 空 body
+    throw new Error(text.trim() ? `接口返回异常（HTTP ${status || "?"}）` : "登录态已过期（接口返回空响应），请重新抓 CK");
+  }
   return json;
 }
 const rpc = (path, data) =>
@@ -111,7 +114,55 @@ function capture() {
 // ---------- 签到流程 ----------
 let cookie = read(KEY.cookie);
 
+function cookieVal(name) {
+  const m = new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(cookie || "");
+  return m ? m[1] : "";
+}
+function setCookieVal(name, value) {
+  const re = new RegExp(`(^|;\\s*)${name}=[^;]*`);
+  if (re.test(cookie)) cookie = cookie.replace(re, `$1${name}=${value}`);
+  else cookie = `${cookie}; ${name}=${value}`;
+}
+// vusession 约 2 小时过期，签到前先用 App 账号网关续期（vuid+vusession+vurefresh）
+async function refreshByApp() {
+  const vuid = cookieVal("vqq_vuserid") || cookieVal("v_vuserid") || cookieVal("vuserid");
+  const sess = cookieVal("vqq_vusession") || cookieVal("v_vusession") || cookieVal("vusession");
+  const rt = cookieVal("vqq_refresh_token") || cookieVal("v_vurefresh") ||
+    cookieVal("vurefresh") || cookieVal("refresh_token");
+  if (!vuid || !sess || !rt) {
+    console.log("[腾讯视频] Cookie 缺续期字段（vuid/vusession/refresh），跳过 App 续期");
+    return false;
+  }
+  try {
+    const obj = await requestJson("post",
+      "https://pbaccess.video.qq.com/trpc.anywhere_door.account.Account/Refresh?vplatform=5",
+      { Cookie: cookie, "Content-Type": "application/json" },
+      JSON.stringify({ vuid: Number(vuid) || vuid, vusession: sess, vurefresh: rt }));
+    const d = obj.data || obj;
+    if (!d || !d.vusession) {
+      console.log("[腾讯视频] App 续期失败，尝试网页刷新通道");
+      return false;
+    }
+    for (const n of ["vqq_vusession", "v_vusession", "vusession"]) {
+      if (cookieVal(n)) setCookieVal(n, d.vusession);
+    }
+    const newRt = d.vurefresh || d.refresh_token;
+    if (newRt) {
+      for (const n of ["vqq_refresh_token", "v_vurefresh", "vurefresh", "refresh_token"]) {
+        if (cookieVal(n)) setCookieVal(n, newRt);
+      }
+    }
+    write(KEY.cookie, cookie);
+    console.log("[腾讯视频] 登录态续期成功");
+    return true;
+  } catch (e) {
+    console.log(`[腾讯视频] App 续期异常，尝试网页刷新通道：${e.message}`);
+    return false;
+  }
+}
+
 async function refreshSession() {
+  if (await refreshByApp()) return;
   const refreshCookie = read(KEY.refreshCookie);
   const refreshBody = read(KEY.refreshBody);
   if (!refreshCookie || !refreshBody) return;
@@ -242,6 +293,7 @@ async function claimTicket(monthly) {
 }
 
 async function run() {
+  console.log("[腾讯视频] 版本 v1.0.1，开始执行签到");
   if (!cookie) {
     notify("腾讯视频签到失败", "未抓取 CK，请开启抓取模块后打开 App 会员中心");
     return;
