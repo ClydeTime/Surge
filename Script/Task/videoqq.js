@@ -3,16 +3,14 @@
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
 适配: MartinsKing
-版本: v1.0.5（2026-12-20）
+版本: v1.0.6（2026-12-20）
 
-用法: 开启 GetCookie，进 App 会员中心抓取（多域名增量合并，并收割
-App 续期滚动的令牌），抓完关闭；每天 05:00 自动签到。
+用法: 开启 GetCookie，进 App 会员中心抓取，抓完关闭；
+每天 05:00 自动续期签到。
 */
 
 const KEY = {
   cookie: "txspCookie",
-  refreshCookie: "txspRefreshCookie",
-  refreshBody: "txspRefreshBody",
   monthTicketDay: "dayOfGetMonthTicket",
   skipCheckIn: "isSkipTxspCheckIn",
   lastVideoDate: "txspLastVideoSignDate",
@@ -24,18 +22,14 @@ const SPORTS_REFERER = "https://film.video.qq.com/x/sports-grade/?ovscroll=0&hid
 
 // ---------- 存储与通知 ----------
 function read(key) {
-  const value = typeof $persistentStore !== "undefined" ? $persistentStore.read(key)
-    : typeof $prefs !== "undefined" ? $prefs.valueForKey(key) : null;
+  const value = $persistentStore.read(key);
   return value == null ? "" : String(value);
 }
 function write(key, value) {
-  if (typeof $persistentStore !== "undefined") return $persistentStore.write(String(value), key);
-  if (typeof $prefs !== "undefined") return $prefs.setValueForKey(String(value), key);
-  return false;
+  return $persistentStore.write(String(value), key);
 }
 function notify(title, body) {
-  if (typeof $notification !== "undefined") $notification.post(title, "", body || "");
-  else if (typeof $notify !== "undefined") $notify(title, "", body || "");
+  $notification.post(title, "", body || "");
 }
 function today() {
   const d = new Date();
@@ -51,20 +45,10 @@ function request(method, url, headers, body) {
   return new Promise((resolve, reject) => {
     const options = { url, headers: headers || {}, timeout: 10 };
     if (body !== undefined) options.body = body;
-    if (typeof $httpClient !== "undefined") {
-      $httpClient[method](options, (error, response, data) => {
-        if (error) return reject(new Error(String(error)));
-        resolve({ status: response && response.status, headers: (response && response.headers) || {}, body: data == null ? "" : String(data) });
-      });
-    } else if (typeof $task !== "undefined") {
-      options.method = method.toUpperCase();
-      $task.fetch(options).then(
-        (r) => resolve({ status: r.statusCode, headers: r.headers || {}, body: r.body || "" }),
-        (e) => reject(new Error(String((e && e.error) || e)))
-      );
-    } else {
-      reject(new Error("无可用 HTTP 客户端"));
-    }
+    $httpClient[method](options, (error, response, data) => {
+      if (error) return reject(new Error(String(error)));
+      resolve({ status: response && response.status, headers: (response && response.headers) || {}, body: data == null ? "" : String(data) });
+    });
   });
 }
 async function requestJson(method, url, headers, body) {
@@ -130,47 +114,19 @@ function mergeSetCookie(cookieStr, headers) {
   }
   return serializeCookie(map);
 }
-function saveMerged(merged, via) {
-  const old = read(KEY.cookie);
-  if (!hasAuth(merged) || merged === old) return;
-  write(KEY.cookie, merged);
-  const hasRt = !!pickField(merged, "refresh").value;
-  const fields = [...parseCookie(merged).keys()].filter((n) => /vusession|refresh|vurefresh|vuserid/.test(n));
-  console.log(`[腾讯视频] 已从${via}更新登录态（${hasRt ? "含续期令牌" : "只有会话令牌"}，字段 ${fields.join("/") || "无"}）`);
-  if (identityOf(old) !== identityOf(merged)) {
-    notify("腾讯视频 CK 已更新", hasRt ? "含续期令牌，抓完请关闭抓取模块" : "只有会话令牌，建议再进一次会员中心");
-  }
-}
 function capture() {
-  const url = $request.url || "";
   const headers = $request.headers || {};
   const incoming = headers.Cookie || headers.cookie || "";
-  const host = (/^https?:\/\/([^/?#]+)/i.exec(url) || [])[1] || "";
-  // 续期收割：App 自己续期时，把滚动后的令牌收下来，避免存的旧令牌被轮换作废
-  if (typeof $response !== "undefined" && $response) {
-    let merged = mergeSetCookie(mergeCookie(read(KEY.cookie), incoming), $response.headers);
-    try {
-      const obj = JSON.parse($response.body || "");
-      const d = (obj && (obj.data || obj)) || {};
-      const map = parseCookie(merged);
-      if (d.vusession) for (const n of AUTH_FIELDS.sess) if (map.get(n)) map.set(n, d.vusession);
-      const rt = d.vurefresh || d.refresh_token;
-      if (rt) {
-        const f = pickField(merged, "refresh").field || "vqq_refresh_token";
-        map.set(f, rt);
-      }
-      merged = serializeCookie(map);
-    } catch (e) { /* 响应非 JSON，只合并 Cookie */ }
-    saveMerged(merged, "App 续期响应");
-    return;
+  if (!hasAuth(incoming)) return; // 不带登录字段的请求静默跳过,不打日志
+  const old = read(KEY.cookie);
+  const merged = mergeCookie(old, incoming);
+  if (merged === old) return;
+  write(KEY.cookie, merged);
+  if (identityOf(old) !== identityOf(merged)) {
+    const hasRt = !!pickField(merged, "refresh").value;
+    console.log(`[腾讯视频] 登录态已更新（${hasRt ? "含续期令牌" : "只有会话令牌"}）`);
+    notify("腾讯视频 CK 已更新", hasRt ? "含续期令牌，抓完请关闭抓取模块" : "只有会话令牌，建议再进一次会员中心");
   }
-  // 网页刷新请求体留一份作续期兜底
-  if (/WebLoginTrpc\/NewRefresh(?:\?|$)/.test(url) && $request.body && hasAuth(incoming)) {
-    write(KEY.refreshCookie, incoming);
-    write(KEY.refreshBody, $request.body);
-  }
-  if (!hasAuth(incoming)) return; // 不带登录字段的普通请求,静默跳过
-  saveMerged(mergeCookie(read(KEY.cookie), incoming), host);
 }
 
 // ---------- 签到流程 ----------
@@ -202,15 +158,14 @@ const LOGIN_FORMS = [
   { name: "微信/网页", vuid: "vuserid", sess: "vusession", rt: "refresh_token" },
 ];
 async function refreshByApp() {
-  const present = [...parseCookie(cookie).keys()].filter((n) => /vusession|refresh|vurefresh|vuserid/.test(n));
-  console.log(`[腾讯视频] 现有登录字段：${present.join("/") || "无"}`);
   const preferred = read(KEY.renewForm);
   const forms = LOGIN_FORMS.filter((f) => cookieVal(f.vuid) && cookieVal(f.sess) && cookieVal(f.rt))
     .sort((a, b) => (b.name === preferred) - (a.name === preferred));
   if (!forms.length) {
-    console.log("[腾讯视频] 没有成套的续期字段（vuid/vusession/refresh），跳过 App 续期");
+    console.log("[腾讯视频] 登录态不完整，无法续期，请重新抓 CK");
     return false;
   }
+  let lastErr = "";
   for (const f of forms) {
     try {
       const resp = await request("post",
@@ -222,9 +177,7 @@ async function refreshByApp() {
       cookie = mergeSetCookie(cookie, resp.headers);
       const d = obj.data || obj;
       if (!d || !d.vusession) {
-        const err = (obj && (obj.ret ?? obj.errcode ?? (obj.data && obj.data.errcode))) ?? "无返回码";
-        const msg = (obj && (obj.msg || obj.message || (obj.data && obj.data.msg))) || "";
-        console.log(`[腾讯视频] ${f.name}形态续期失败（返回码 ${err}${msg ? "，" + msg : ""}）`);
+        lastErr = (obj && (obj.ret ?? obj.errcode ?? (obj.data && obj.data.errcode))) ?? "无返回码";
         continue;
       }
       for (const n of AUTH_FIELDS.sess) if (cookieVal(n)) setCookieVal(n, d.vusession);
@@ -232,44 +185,15 @@ async function refreshByApp() {
       if (newRt) for (const n of AUTH_FIELDS.refresh) if (cookieVal(n)) setCookieVal(n, newRt);
       write(KEY.cookie, cookie);
       write(KEY.renewForm, f.name);
-      console.log(`[腾讯视频] 登录态续期成功（${f.name}形态）`);
+      console.log("[腾讯视频] 登录态续期成功");
       return true;
     } catch (e) {
-      console.log(`[腾讯视频] ${f.name}形态续期异常：${e.message}`);
+      lastErr = e.message;
     }
   }
   write(KEY.cookie, cookie);
-  console.log("[腾讯视频] App 续期全失败，尝试网页刷新通道");
+  console.log(`[腾讯视频] 登录态续期失败（${lastErr}），沿用原登录态`);
   return false;
-}
-
-async function refreshSession() {
-  if (await refreshByApp()) return;
-  const refreshCookie = read(KEY.refreshCookie);
-  const refreshBody = read(KEY.refreshBody);
-  if (!refreshCookie || !refreshBody) return;
-  try {
-    const resp = await request("post",
-      "https://pbaccess.video.qq.com/trpc.video_account_login.web_login_trpc.WebLoginTrpc/NewRefresh",
-      { Cookie: refreshCookie, ...RENEW_HEADERS },
-      refreshBody);
-    let obj = {};
-    try { obj = JSON.parse(resp.body); } catch (e) { /* 非 JSON 按失败处理 */ }
-    cookie = mergeSetCookie(cookie, resp.headers);
-    write(KEY.cookie, cookie);
-    const session = obj.data && obj.data.errcode === 0 && obj.data.vusession;
-    if (!session) {
-      const err = (obj.data && obj.data.errcode) ?? obj.ret ?? "无返回码";
-      console.log(`[腾讯视频] 网页刷新也失败（返回码 ${err}），沿用原 Cookie`);
-      return;
-    }
-    if (/vqq_vusession=/.test(cookie)) cookie = cookie.replace(/vqq_vusession=[^;]*/, `vqq_vusession=${session}`);
-    else if (/(?:^|;\s*)vusession=/.test(cookie)) cookie = cookie.replace(/vusession=[^;]*/, `vusession=${session}`);
-    else cookie = `${cookie}; vqq_vusession=${session}`;
-    console.log("[腾讯视频] 网页刷新通道续期成功");
-  } catch (e) {
-    console.log(`[腾讯视频] 网页刷新异常，沿用原 Cookie：${e.message}`);
-  }
 }
 
 async function getVipInfo() {
@@ -380,12 +304,12 @@ async function claimTicket(monthly) {
 }
 
 async function run() {
-  console.log("[腾讯视频] 版本 v1.0.5，开始执行签到");
+  console.log("[腾讯视频] 版本 v1.0.6，开始执行签到");
   if (!cookie) {
     notify("腾讯视频签到失败", "未抓取 CK，请开启抓取模块后打开 App 会员中心");
     return;
   }
-  await refreshSession();
+  await refreshByApp();
   let vip;
   try {
     vip = await getVipInfo();
