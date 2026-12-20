@@ -3,7 +3,7 @@
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
 适配: MartinsKing
-版本: v1.1.1（2026-12-20）
+版本: v1.2.0（2026-12-20）
 
 用法: 开启 GetCookie，进 App 会员中心抓取，抓完关闭；
 每天 05:00 自动续期，做 V力值活跃任务并汇报每一项。
@@ -221,8 +221,34 @@ function findTask(obj, title) {
   return list.find((t) => t && t.task_maintitle === title) || null;
 }
 
-// V力值活跃任务:签到和手机看视频可自动完成/领取,其余汇报状态
-const ACTIVE_TASKS = ["赠送好友福袋", "消费积分兑好物", "访问爱玩小游戏专区"];
+// V力值活跃任务:签到/手机看视频自动完成,福袋/爱玩自动尝试(访问跳转页+领取),
+// 消费积分兑好物要花积分,只汇报不自动兑换
+const AUTO_TASKS = ["赠送好友福袋", "访问爱玩小游戏专区"];
+function taskIdOf(t) {
+  return t && (t.task_id ?? t.taskId ?? t.id);
+}
+function taskUrlOf(t) {
+  if (!t) return "";
+  for (const k of ["task_jump_url", "jump_url", "task_url", "url", "link", "jumpUrl"]) {
+    const v = t[k];
+    if (typeof v === "string" && /^https:\/\/[a-z0-9.-]*qq\.com\//i.test(v)) return v;
+  }
+  return "";
+}
+// 未完成时真尝试:先访问任务跳转页(访问类任务靠这个触发),再领取奖励
+async function attemptTask(title, t) {
+  const url = taskUrlOf(t);
+  if (url) {
+    try { await request("get", url, { Cookie: cookie, Referer: GRADE_REFERER }); } catch (e) { /* 访问失败继续尝试领取 */ }
+  }
+  const taskId = taskIdOf(t);
+  if (taskId == null) return null;
+  try {
+    const obj = await requestJson("get", rpc("ProvideAward", { task_id: taskId }), { Cookie: cookie, Referer: GRADE_REFERER });
+    if (obj.ret === 0 && obj.check_in_score != null) return obj.check_in_score;
+  } catch (e) { /* 领取异常按未完成汇报 */ }
+  return null;
+}
 async function vScoreTasks() {
   const parts = [];
   let state = "already";
@@ -283,17 +309,41 @@ async function vScoreTasks() {
     }
   }
 
-  // 其余活跃任务汇报状态(消费积分兑好物月限1次)
+  // 福袋/爱玩:未完成就自动尝试,尝试后重查任务列表确认是否真完成
   if (!list) {
     parts.push("其余活跃任务状态未知（任务列表获取失败）");
   } else {
-    for (const title of ACTIVE_TASKS) {
-      const t = findTask(list, title);
+    const pending = AUTO_TASKS.map((title) => [title, findTask(list, title)])
+      .filter(([, t]) => t && !t.task_status);
+    const claimed = {};
+    for (const [title, t] of pending) {
+      const score = await attemptTask(title, t);
+      if (score != null) claimed[title] = score;
+    }
+    let fresh = list;
+    if (pending.length) {
+      try { fresh = await readTaskList("1", null, GRADE_REFERER); } catch (e) { /* 重查失败沿用原列表 */ }
+    }
+    for (const title of AUTO_TASKS) {
+      const t = findTask(fresh, title) || findTask(list, title);
       if (!t) continue;
-      const done = !!t.task_status;
-      const note = !done && title === "消费积分兑好物" ? "（月限1次）" : "";
-      parts.push(`${title}${done ? "已完成" : "未完成"}${note}`);
-      console.log(`[腾讯视频V力值] ${title}：${done ? "已完成" : "未完成"}${note}`);
+      if (claimed[title] != null) {
+        parts.push(`${title} +${claimed[title]} V力值`);
+        console.log(`[腾讯视频V力值] ${title}：已自动完成 +${claimed[title]} V力值`);
+        if (state !== "fail") state = "success";
+      } else if (t.task_status) {
+        parts.push(`${title}已完成`);
+        console.log(`[腾讯视频V力值] ${title}：已完成`);
+      } else {
+        parts.push(`${title}未完成`);
+        console.log(`[腾讯视频V力值] ${title}：自动尝试后仍未完成，需在 App 里操作`);
+      }
+    }
+    const shop = findTask(fresh, "消费积分兑好物");
+    if (shop) {
+      const done = !!shop.task_status;
+      parts.push(`消费积分兑好物${done ? "已完成" : "未完成（月限1次）"}`);
+      console.log(`[腾讯视频V力值] 消费积分兑好物：${done ? "已完成" : "未完成（月限1次，要花积分，不自动兑换）"}`);
     }
   }
   return { state, text: parts.join(" · ") };
@@ -336,7 +386,7 @@ async function claimTicket(monthly) {
 }
 
 async function run() {
-  console.log("[腾讯视频V力值] 版本 v1.1.1，开始执行 V力值任务");
+  console.log("[腾讯视频V力值] 版本 v1.2.0，开始执行 V力值任务");
   if (!cookie) {
     notify("腾讯视频V力值任务失败", "未抓取 CK，请开启抓取模块后打开 App 会员中心");
     return;
