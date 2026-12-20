@@ -3,16 +3,21 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.0.2（2026-12-20）
+版本: v1.1.0（2026-12-20）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.0.2';
+const VERSION = 'v1.1.0';
 const CK_KEY = 'GD_Val';
-// 上游 2026-01-03 更新：三端统一，只签 APP 端
-const ACT = { node: 'Amap', channel: 'amap', actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN' };
+// 三端各有独立活动参数，任意一端抓的 CK 可签三端（上游 2026-01-03 版
+// 把微信/支付宝两端注释掉了，现恢复三端逐个签、逐个汇报）
+const ENDS = [
+  { name: 'APP端', node: 'Amap', channel: 'amap', actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN' },
+  { name: '微信端', node: 'wechatMP', channel: 'h5_common', actID: '53A31cHhhPJ', playID: '53A3fQm9AM7' },
+  { name: '支付宝端', node: 'alipayMini', channel: 'alipay_mini', actID: '53wHnt77TQ5', playID: '53wHtx24q7u' },
+];
 const SIGN_SALT = '@oEEln6dQJK7lRfGxQjlyGthZ4loXcRHR';
 const RSA_MODULUS = 'bef300cfa40f68ae05c916b6595e36c44d5a5d688955dba02eab8ebe577a254a29b2401a537ca10a2942dc680f9c679a1750167ba35683563ec811a74128e1f67820d4c9d7c9f4f00180b76e5baebcb3c8eb6ea415336bf330ee85dac5bfdb759ce2f6acd117b3f7d3825a0aa712722f9b142e33896b28ed3072f5f4dba89cd9';
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_6_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 amap/12.13.1.2034 AliApp(amap/12.13.1.2034) NetType/WiFi';
@@ -84,16 +89,16 @@ function randomKey() {
   return key;
 }
 
-function buildRequest(path, extra, ck) {
+function buildRequest(path, extra, ck, end) {
   const key = randomKey();
-  const sign = md5(ACT.channel + SIGN_SALT).toUpperCase();
+  const sign = md5(end.channel + SIGN_SALT).toUpperCase();
   const query = form({
     adiu: ck.adiu,
-    node: ACT.node,
+    node: end.node,
     env: 'prod',
     xck_channel: 'default',
     xck: encodeURIComponent(rsaEncrypt(key)),
-    in: encodeURIComponent(xxteaEncrypt(form({ channel: ACT.channel, sign }), key)),
+    in: encodeURIComponent(xxteaEncrypt(form({ channel: end.channel, sign }), key)),
   });
   const bodyObj = Object.assign({
     bizVersion: '080700',
@@ -109,11 +114,11 @@ function buildRequest(path, extra, ck) {
     ts: Date.now(),
     uid: ck.userId,
     userId: ck.userId,
-    channel: ACT.channel,
+    channel: end.channel,
     dip: '20020',
     adCode: '',
-    actID: ACT.actID,
-    node: ACT.node,
+    actID: end.actID,
+    node: end.node,
     sign,
   }, extra);
   return {
@@ -144,6 +149,55 @@ function isAuthFail(message) {
 }
 
 // ---------- 签到 ----------
+async function queryToday(end, ck) {
+  const show = await post(buildRequest('/ws/car-place/show', {
+    playTypes: 'dailySign',
+    playIDs: end.playID,
+  }, ck, end));
+  if (show.error) return { error: `查询失败：${show.error}` };
+  const obj = show.obj;
+  if (String(obj.code) !== '1') {
+    return { error: isAuthFail(obj.message) ? 'CK 已失效' : `查询失败：${obj.message || `code=${obj.code}`}` };
+  }
+  const daily = obj.data && obj.data.playMap && obj.data.playMap.dailySign;
+  if (!obj.data || !obj.data.actID || !daily || !Array.isArray(daily.signList)) {
+    return { error: '活动数据异常，活动可能已变更' };
+  }
+  const today = daily.signList.find((t) => t && t.date === todayLabel());
+  if (!today) return { error: '未找到今日签到数据，活动可能已变更' };
+  return { daily, today };
+}
+
+async function signOneEnd(end, ck) {
+  const { daily, today, error } = await queryToday(end, ck);
+  if (error) return `❌ ${end.name}：${error}`;
+  const award = today.award && today.award.amount != null ? `，奖励 ${today.award.amount} 里程` : '';
+  if (Number(today.isSign) === 1) return `✅ ${end.name}：今日已签到（${today.date}${award}）`;
+
+  const done = await post(buildRequest('/ws/alice/activity/daily_sign/do_sign', {
+    playID: end.playID,
+    signTerm: daily.signTerm,
+    signType: '1',
+    signDay: today.day,
+    div: '',
+  }, ck, end));
+  if (done.error) return `❌ ${end.name}：签到请求失败：${done.error}`;
+  const obj = done.obj;
+  if (String(obj.code) === '1') {
+    // 复查服务器确认真签上，防止接口报成功但 App 没生效
+    const verify = await queryToday(end, ck);
+    if (verify.today && Number(verify.today.isSign) === 1) {
+      return `✅ ${end.name}：签到成功（${today.date}${award}）`;
+    }
+    return `❌ ${end.name}：签到未生效，服务器仍显示今日未签到`;
+  }
+  if (/已签|重复/.test(String(obj.message || ''))) {
+    return `✅ ${end.name}：今日已签到（${today.date}${award}）`;
+  }
+  if (isAuthFail(obj.message)) return `❌ ${end.name}：CK 已失效`;
+  return `❌ ${end.name}：签到失败：${obj.message || `code=${obj.code}`}`;
+}
+
 async function runSignIn() {
   let ck = null;
   try { ck = JSON.parse($persistentStore.read(CK_KEY) || 'null'); } catch (e) { ck = null; }
@@ -152,85 +206,16 @@ async function runSignIn() {
     notify('高德打车签到', '❌ 未获取 CK，请开启 GetCookie 进打车福利中心抓取');
     return;
   }
-
-  const show = await post(buildRequest('/ws/car-place/show', {
-    playTypes: 'dailySign',
-    playIDs: ACT.playID,
-  }, ck));
-  if (show.error) {
-    console.log(`查询签到状态失败：${show.error}`);
-    notify('高德打车签到', `❌ 查询失败：${show.error}`);
-    return;
+  const lines = [];
+  for (const end of ENDS) {
+    const line = await signOneEnd(end, ck);
+    console.log(line.replace(/^\S+ /, ''));
+    lines.push(line);
   }
-  const showObj = show.obj;
-  if (String(showObj.code) !== '1') {
-    if (isAuthFail(showObj.message)) {
-      console.log('CK 已失效，请开启 GetCookie 进打车福利中心重新抓取');
-      notify('高德打车签到', '❌ CK 已失效，请开启 GetCookie 进打车福利中心重新抓取');
-    } else {
-      console.log(`查询签到状态失败：${showObj.message || `code=${showObj.code}`}`);
-      notify('高德打车签到', `❌ 查询失败：${showObj.message || `code=${showObj.code}`}`);
-    }
-    return;
-  }
-  const daily = showObj.data && showObj.data.playMap && showObj.data.playMap.dailySign;
-  if (!showObj.data || !showObj.data.actID || !daily || !Array.isArray(daily.signList)) {
-    console.log('活动数据异常，活动可能已变更');
-    notify('高德打车签到', '❌ 活动数据异常，活动可能已变更');
-    return;
-  }
-  const today = daily.signList.find((t) => t && t.date === todayLabel());
-  if (!today) {
-    console.log('未找到今日签到数据，活动可能已变更');
-    notify('高德打车签到', '❌ 未找到今日签到数据，活动可能已变更');
-    return;
-  }
-  const award = today.award && today.award.amount != null ? `，奖励 ${today.award.amount} 里程` : '';
-  if (Number(today.isSign) === 1) {
-    console.log(`今日已签到（${today.date}${award}）`);
-    notify('高德打车签到', `✅ 今日已签到（${today.date}${award}）`);
-    return;
-  }
-
-  const done = await post(buildRequest('/ws/alice/activity/daily_sign/do_sign', {
-    playID: ACT.playID,
-    signTerm: daily.signTerm,
-    signType: '1',
-    signDay: today.day,
-    div: '',
-  }, ck));
-  if (done.error) {
-    console.log(`签到请求失败：${done.error}`);
-    notify('高德打车签到', `❌ 签到请求失败：${done.error}`);
-    return;
-  }
-  const doneObj = done.obj;
-  if (String(doneObj.code) === '1') {
-    // 复查服务器确认真签上,防止接口报成功但 App 没生效
-    const verify = await post(buildRequest('/ws/car-place/show', {
-      playTypes: 'dailySign',
-      playIDs: ACT.playID,
-    }, ck));
-    const verifyDaily = !verify.error && verify.obj && verify.obj.data &&
-      verify.obj.data.playMap && verify.obj.data.playMap.dailySign;
-    const verifyToday = verifyDaily && Array.isArray(verifyDaily.signList)
-      ? verifyDaily.signList.find((t) => t && t.date === todayLabel()) : null;
-    if (verifyToday && Number(verifyToday.isSign) === 1) {
-      console.log(`签到成功（${today.date}${award}）`);
-      notify('高德打车签到', `✅ 签到成功（${today.date}${award}）`);
-    } else {
-      console.log('签到未生效：接口返回成功，但服务器仍显示今日未签到');
-      notify('高德打车签到', '❌ 签到未生效，服务器仍显示今日未签到，请查看日志');
-    }
-  } else if (/已签|重复/.test(String(doneObj.message || ''))) {
-    console.log(`今日已签到（${today.date}${award}）`);
-    notify('高德打车签到', `✅ 今日已签到（${today.date}${award}）`);
-  } else if (isAuthFail(doneObj.message)) {
-    console.log('CK 已失效，请开启 GetCookie 进打车福利中心重新抓取');
+  if (lines.every((line) => line.includes('CK 已失效'))) {
     notify('高德打车签到', '❌ CK 已失效，请开启 GetCookie 进打车福利中心重新抓取');
   } else {
-    console.log(`签到失败：${doneObj.message || `code=${doneObj.code}`}`);
-    notify('高德打车签到', `❌ 签到失败：${doneObj.message || `code=${doneObj.code}`}`);
+    notify('高德打车签到', lines.join('\n'));
   }
 }
 
