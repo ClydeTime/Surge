@@ -3,7 +3,7 @@
 来源: WowYiJiu
 参考: https://raw.githubusercontent.com/WowYiJiu/Personal/main/Script/tenvideo.js
 适配: MartinsKing
-版本: v1.2.0（2026-12-20）
+版本: v1.2.1（2026-12-20）
 
 用法: 开启 GetCookie，进 App 会员中心抓取，抓完关闭；
 每天 05:00 自动续期，做 V力值活跃任务并汇报每一项。
@@ -292,20 +292,21 @@ async function vScoreTasks() {
     parts.push("手机看视频已完成");
     console.log("[腾讯视频V力值] 手机看视频：已完成");
   } else {
-    const taskId = (watchTask && watchTask.task_id) || 1;
-    try {
-      const obj = await requestJson("get", rpc("ProvideAward", { task_id: taskId }), { Cookie: cookie, Referer: GRADE_REFERER });
-      if (obj.ret === 0 && obj.check_in_score != null) {
-        parts.push(`手机看视频 +${obj.check_in_score} V力值`);
-        console.log(`[腾讯视频V力值] 手机看视频：已领取 +${obj.check_in_score} V力值`);
-        if (state !== "fail") state = "success";
-      } else {
-        parts.push("手机看视频未完成");
-        console.log("[腾讯视频V力值] 手机看视频：未完成（看满60分钟+5，120分钟+10）");
-      }
-    } catch (e) {
-      parts.push("手机看视频状态未知");
-      console.log(`[腾讯视频V力值] 手机看视频：领取异常 ${e.message}`);
+    const taskIds = [...new Set([(watchTask && taskIdOf(watchTask)) || 1, 1])];
+    let claimed = null;
+    for (const taskId of taskIds) {
+      try {
+        const obj = await requestJson("get", rpc("ProvideAward", { task_id: taskId }), { Cookie: cookie, Referer: GRADE_REFERER });
+        if (obj.ret === 0 && obj.check_in_score != null) { claimed = obj.check_in_score; break; }
+      } catch (e) { /* 空响应表示未达领取条件,换下一个 task_id 再试 */ }
+    }
+    if (claimed != null) {
+      parts.push(`手机看视频 +${claimed} V力值`);
+      console.log(`[腾讯视频V力值] 手机看视频：已领取 +${claimed} V力值`);
+      if (state !== "fail") state = "success";
+    } else {
+      parts.push("手机看视频未完成");
+      console.log("[腾讯视频V力值] 手机看视频：未完成（看满60分钟+5，120分钟+10）");
     }
   }
 
@@ -346,7 +347,7 @@ async function vScoreTasks() {
       console.log(`[腾讯视频V力值] 消费积分兑好物：${done ? "已完成" : "未完成（月限1次，要花积分，不自动兑换）"}`);
     }
   }
-  return { state, text: parts.join(" · ") };
+  return { state, text: parts.join("\n") };
 }
 
 async function sportsCheckIn() {
@@ -386,7 +387,7 @@ async function claimTicket(monthly) {
 }
 
 async function run() {
-  console.log("[腾讯视频V力值] 版本 v1.2.0，开始执行 V力值任务");
+  console.log("[腾讯视频V力值] 版本 v1.2.1，开始执行 V力值任务");
   if (!cookie) {
     notify("腾讯视频V力值任务失败", "未抓取 CK，请开启抓取模块后打开 App 会员中心");
     return;
@@ -422,10 +423,9 @@ async function run() {
   }
   const failed = results.some((r) => r.state === "fail");
   const succeeded = results.some((r) => r.state === "success");
-  const title = failed ? (succeeded ? "腾讯视频V力值任务部分失败" : "腾讯视频V力值任务失败")
-    : succeeded ? "腾讯视频V力值任务完成" : "腾讯视频V力值任务汇报";
-  const vipText = vip.isVip && vip.level != null ? ` · V${vip.level}` : "";
-  notify(title, results.map((r) => r.text).join(" · ") + vipText);
+  const title = failed ? "腾讯视频V力值任务失败" : "腾讯视频V力值任务";
+  const vipText = vip.isVip && vip.level != null ? `\n您当前的会员等级为 V${vip.level}` : "";
+  notify(title, results.map((r) => r.text).join("\n") + vipText);
 }
 
 // ---------- 入口 ----------
