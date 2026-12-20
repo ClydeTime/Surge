@@ -16,11 +16,11 @@ B站Cookie(网页) = type=http-request,pattern=^https?:\/\/m.bilibili.com/$,scri
 
 NGA玩家社区Cookie = type=http-request,pattern=^https?:\/\/ngabbs.com\/nuke.php(\?.*)?$,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/nga.js,requires-body=1
 
-腾讯视频Cookie1 = type=http-request, pattern=https://vip.video.qq.com/rpc/trpc.new_task_system.task_system.TaskSystem/ReadTaskList?, script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/videoqq.js, timeout=60
+腾讯视频Cookie = type=http-request,pattern=^https:\/\/(vip|pbaccess|access|film|m|activity)\.video\.qq\.com\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/videoqq.js,requires-body=0,timeout=60
 
-腾讯视频Cookie2 = type=http-request, pattern=https://pbaccess.video.qq.com/trpc.videosearch.hot_rank.HotRankServantHttp/HotRankHttp, script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/videoqq.js, timeout=60
+腾讯视频刷新体 = type=http-request,pattern=^https:\/\/pbaccess\.video\.qq\.com\/trpc\.video_account_login\.web_login_trpc\.WebLoginTrpc\/NewRefresh,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/videoqq.js,requires-body=1,timeout=60
 
-腾讯视频Cookie3 = type=http-request, pattern=https://pbaccess.video.qq.com/trpc.video_account_login.web_login_trpc.WebLoginTrpc/NewRefresh, script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/videoqq.js, requires-body=true, max-size=-1, timeout=60
+腾讯视频续期收割 = type=http-response,pattern=^https:\/\/pbaccess\.video\.qq\.com\/(trpc\.anywhere_door\.account\.Account\/Refresh|trpc\.video_account_login\.web_login_trpc\.WebLoginTrpc\/NewRefresh),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/videoqq.js,requires-body=1,timeout=60
 
 贴吧Cookie1 = type=http-request,pattern=^https?:\/\/tiebac\.baidu\.com\/c\/u\/follow\/getFoldedMessageUserInfo,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/TieBa.js,requires-body=0
 
@@ -35,4 +35,4 @@ NGA玩家社区Cookie = type=http-request,pattern=^https?:\/\/ngabbs.com\/nuke.p
 拼多多CK(App) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 
 [MITM]
-hostname = %APPEND% app.bilibili.com, m.bilibili.com, xmc.ximalaya.com, ngabbs.com, vip.video.qq.com, pbaccess.video.qq.com, c.tieba.baidu.com, tiebac.baidu.com, yunbusiness.ccb.com, m5.amap.com, m5-zb.amap.com, dache.amap.com, auth.alipan.com, api.pinduoduo.com
+hostname = %APPEND% app.bilibili.com, m.bilibili.com, xmc.ximalaya.com, ngabbs.com, vip.video.qq.com, pbaccess.video.qq.com, access.video.qq.com, film.video.qq.com, m.video.qq.com, activity.video.qq.com, c.tieba.baidu.com, tiebac.baidu.com, yunbusiness.ccb.com, m5.amap.com, m5-zb.amap.com, dache.amap.com, auth.alipan.com, api.pinduoduo.com
