@@ -9,7 +9,7 @@
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.6.1';
+const VERSION = 'v1.6.2';
 const CK_KEY = 'GD_Val';
 // 只签旧渠道。会员中心带设备字段后真机仍返回 202（2026-12-20 18:25 实测），
 // 差异未定位前不上线，避免每天误报；设备字段抓取保留，供后续定位。
@@ -347,13 +347,12 @@ async function runSignIn() {
   }
   const lines = [];
   for (const end of ENDS) {
-    const line = await signOneEnd(end, ck);
+    let line = await signOneEnd(end, ck);
+    // 会员中心构造请求被服务器拒绝时，退回模板重放查状态，只报一行
+    if (end.needsDevice && line.includes('查询失败')) line = await replayMember();
     console.log(line.replace(/^\S+ /, ''));
     lines.push(line);
   }
-  const memberLine = await replayMember();
-  console.log(memberLine.replace(/^\S+ /, ''));
-  lines.push(memberLine);
   if (lines.every((line) => line.includes('CK 已失效'))) {
     notify('高德打车签到', '❌ CK 已失效，请开启 GetCookie 进打车福利中心重新抓取');
   } else {
