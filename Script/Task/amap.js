@@ -20,8 +20,13 @@ const CK_KEY = 'GD_Val';
 const ENDS = [
   { name: '旧渠道', host: 'm5.amap.com', node: 'Amap', channel: 'amap',
     actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN', signPath: '/ws/alice/activity/daily_sign/do_sign' },
+  { name: '会员中心', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
+    actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
+    needsDevice: true },
 ];
 const SIGN_SALT = '@oEEln6dQJK7lRfGxQjlyGthZ4loXcRHR';
+// H5 network module channel key (PL-...chunk-vendors.js, 10.10.16).
+const H5_COMMON_SIGN_KEY = 'oEEln6dQJK7lRfGxQjlyGthZ4loXcRHR';
 const RSA_MODULUS = 'bef300cfa40f68ae05c916b6595e36c44d5a5d688955dba02eab8ebe577a254a29b2401a537ca10a2942dc680f9c679a1750167ba35683563ec811a74128e1f67820d4c9d7c9f4f00180b76e5baebcb3c8eb6ea415336bf330ee85dac5bfdb759ce2f6acd117b3f7d3825a0aa712722f9b142e33896b28ed3072f5f4dba89cd9';
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_6_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 amap/12.13.1.2034 AliApp(amap/12.13.1.2034) NetType/WiFi';
 // 会员中心是新版 H5，UA 版本与页面抓包对齐（不带设备标识串）
@@ -121,6 +126,20 @@ function form(obj) {
   return Object.keys(obj).sort().map((k) => `${k}=${obj[k]}`).join('&');
 }
 
+function encodedForm(obj) {
+  const values = {};
+  Object.keys(obj).forEach((key) => { values[key] = encodeURIComponent(obj[key]); });
+  return form(values);
+}
+
+function requestSign(channel, signValues, order) {
+  if (channel === 'h5_common') {
+    return md5(order.map((key) => signValues[key]).join('')
+      + `@${H5_COMMON_SIGN_KEY}`).toUpperCase();
+  }
+  return md5(channel + SIGN_SALT).toUpperCase();
+}
+
 function randomKey() {
   const chars = 'ABCDEFGHJKMNPQRSTWXYZabcdefhijkmnprstwxyz2345678';
   let key = '';
@@ -131,14 +150,28 @@ function randomKey() {
 function buildRequest(path, extra, ck, end, channelOverride) {
   const key = randomKey();
   const channel = channelOverride || end.channel;
-  const sign = md5(channel + SIGN_SALT).toUpperCase();
+  const signFields = {};
+  if (channel === 'h5_common') {
+    Object.keys(extra || {}).forEach((name) => {
+      if (name === 'channel' || name === 'playID' || name === 'signTerm' || name === 'ts') {
+        signFields[name] = extra[name];
+      }
+    });
+    signFields.channel = channel;
+  }
+  const sign = requestSign(channel, signFields,
+    ['channel', 'playID', 'signTerm', 'ts'].filter((name) => signFields[name] != null));
+  const signedQuery = channel === 'h5_common'
+    ? Object.assign({}, signFields, { sign })
+    : { channel, sign };
   const query = form({
     adiu: ck.adiu,
     node: end.node,
     env: 'prod',
     xck_channel: 'default',
     xck: encodeURIComponent(rsaEncrypt(key)),
-    in: encodeURIComponent(xxteaEncrypt(form({ channel, sign }), key)),
+    in: encodeURIComponent(xxteaEncrypt(channel === 'h5_common'
+      ? encodedForm(signedQuery) : form(signedQuery), key)),
   });
   const bodyObj = Object.assign({
     bizVersion: '080700',
@@ -175,6 +208,7 @@ function buildRequest(path, extra, ck, end, channelOverride) {
     dibv: ck.dibv || '',
   } : {}, extra);
   if (end.needsDevice) { delete bodyObj.dip; }
+  const encryptedBody = channel === 'h5_common' ? encodedForm(bodyObj) : form(bodyObj);
   return {
     url: `https://${end.host}${path}?${query}`,
     headers: {
@@ -187,7 +221,7 @@ function buildRequest(path, extra, ck, end, channelOverride) {
             'Accept-Language': 'zh-CN,zh-Hans;q=0.9',
             Cookie: `sessionid=${ck.sessionid}` } : {}),
     },
-    body: `in=${encodeURIComponent(xxteaEncrypt(form(bodyObj), key))}`,
+    body: `in=${encodeURIComponent(xxteaEncrypt(encryptedBody, key))}`,
   };
 }
 
@@ -210,8 +244,12 @@ function isAuthFail(message) {
 // ---------- 签到 ----------
 async function queryToday(end, ck) {
   const show = await post(buildRequest('/ws/car-place/show', {
+    // New H5 welfare code calls getLaunchNewTerm with singular playID and a
+    // fresh timestamp. Keep playIDs for the legacy endpoint compatibility.
+    playID: end.playID,
     playTypes: 'dailySign',
     playIDs: end.playID,
+    ts: Date.now(),
   }, ck, end));
   if (show.error) return { error: `查询失败：${show.error}` };
   const obj = show.obj;
