@@ -5,4 +5,4 @@
 # 更新时间：2026-12-19
 
 [Script]
-高德打车签到 = type=cron,cronexp=1 0,9 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/amap.js,wake-system=1,timeout=60
+高德打车签到 = type=cron,cronexp="1 0,9 * * *",script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/amap.js,wake-system=1,timeout=60
