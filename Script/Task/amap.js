@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.7.0（2026-12-21）
+版本: v1.8.0（2026-12-21）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.7.0';
+const VERSION = 'v1.8.0';
 const CK_KEY = 'GD_Val';
 // 只签旧渠道。会员中心带设备字段后真机仍返回 202（2026-12-20 18:25 实测），
 // 差异未定位前不上线，避免每天误报；设备字段抓取保留，供后续定位。
@@ -43,34 +43,11 @@ function todayLabel() {
 }
 
 // ---------- 抓 CK ----------
-const MEMBER_SHOW_TEMPLATE = {"url": "https://m5-zb.amap.com/ws/car-place/show?adiu=r9acbi43cf331c217514a234476b5d&node=amap&env=prod&xck_channel=default&xck=RYIvmcKsPq0GbBQb5VY8pwxfMvGjwON2Trt%2BPNw9HieyyOqRIk90CJ5OYP3EKvYyhxloklY3MmXcds%2FNBnrvrqpiNtldUk3PR%2BsSHhuNf1RoV%2BCiI9OC6ahIeZoOPElfM7FpF0ZqjymNpxrZ8xfyFBOcB0uwcpKM%2FomD0wPrILE%3D&in=ktwhvAfc8QVaIV12Y2ffpUG2qq59XDL4OVkjYf4TiGCgYT3XUJkHcLtFqXpqJoqn43LP3SnN562fclz9", "headers": {"content-type": "application/x-www-form-urlencoded", "accept": "application/json, text/plain, */*", "sec-fetch-site": "same-site", "priority": "u=3, i", "accept-language": "zh-CN,zh-Hans;q=0.9", "sec-fetch-mode": "cors", "origin": "https://dache.amap.com", "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 amap/17.06.1.2019 AliApp(amap/17.06.1.2019) NetType/4G Mac=JbZQ4iuf+19vsuztVT8NFhN7/XfLBqMlGi9zzGQ8coFsB6YLiWXkYEshcn2TfQRr8WmpixUcsd/4nUfSosTUsvO03TFjB9MEvrHKFqlq5wo9627IzVZgsVvOVpwllPh9PSlPJIWWCFprttI3MaXOH/cRqNoVzPEY2s+FDElzU+NQvQ0FCcXjLl97jMU06ZiSWY5MrUVQuoq2y0gcMoptRwKDTvptq853O03te5OOpFOx1afkGrbQZipU2VmEXXl5g+/+r3EG+qlJqBwk9XRojR0ul0xzt8/3MPUVWA==", "referer": "https://dache.amap.com/", "sec-fetch-dest": "empty"}, "body": "in=3HuyFtQJ66XTW8hXVOwgzMNgbzNkgmxLopoT%2BceBnShnpzHRfoRM8DJwRQdJsaqmC1ea8XwjK1TFuIpFt2P3%2Bs%2Bzh6XunLVwshLowoj7tRJ7Z7xdw1ojxQpSqhvIfBeU5pDtphl28bGPHsyYIrL5w3Nj2%2FVCAdCcXacZlOmx19tQ2%2FnOoXzDU6IjZML196cCooCz42k9pP%2BGE1evjSJMIH2fiw2OeuRA7sUyR%2F0fqKe41aUJk8IIJ28vXQsVFyHImpZPajp4FaFyefx7oU%2Bgcl%2FvNlmAHlsRRTO1QPiCItJb4jQMnSCNJoLhGHn%2FByqPKQlgixJ6Qj2wWEm%2B8XM3ACnk9YvMDbLU0hUB0vj2CckTPs6UZgsesQ2YacyzebpEYkV9G7duRAoCEEET955nNHHINg0I0RS97ZpaNrAZfH8XH33Ln2SAEq3ORQRRxzUZCHasPULdtho5Uel0sEwGIkKW0Exf7nbepbChVKv5%2BQnTw%2BCGTV7%2B5r30WdNJV5wgGZg0mqL0kj5YAMFOwJirp3D5cNhHVmBEYZPgqFFt0TkNmzRWZ%2BVsWnc6k5EFF16rFMSvhwv0PPEKWnQCxu3ejWtMYi5cbHuE8Ryl%2FfKImQypdhwW3eb%2FIyr%2FjkqLh%2FSE41%2Fvrakv6y%2BS3TdOi5hNynL%2FXTfWQzK041dlKZ2%2BiLss%2BUjv%2BQbt338v7i6hoHGNcydkQzoqL0UZthBOKGXMptdiySv4NfqkpKrzHEO9AqyZiR7gYkbvmv2lDKEbXCrLJFy%2FmP4mrafmq3ZOjhVe0FcR83UeBcVT680gZJ58TYzrQoxrs7H2SQ51LvlS%2B1WYVXK8tP75OuGKQ8oPWLpEZy1%2F4NA0YY14rXGA8gDSJP1B3XF9VpojGB308qZyTGRLLvgmxD6YYVthmOyQQOC1RBYFYzq9bX6ZtWZMk%2BAreii5xzdqrh9NavGzP6byllXolv4mCijAEDiQ03PSbfPN3iIhcO2PsSIF%2FxLsSWMpyQnc7RtSRxnXCg%3D%3D"};
-const MEMBER_SHOW_KEY = 'GD_member_show';
-const MEMBER_SIGN_KEY = 'GD_member_sign';
-
-function captureMemberRequest(req) {
-  const isShow = /m5-zb\.amap\.com\/ws\/car-place\/show/.test(req.url);
-  const isSign = /m5-zb\.amap\.com\/ws\/car-place\/activity\/daily_sign\/do_sign/.test(req.url);
-  if (!isShow && !isSign) return false;
-  const headers = {};
-  Object.keys(req.headers || {}).forEach((k) => {
-    if (!/^(host|content-length|connection|accept-encoding)$/i.test(k)) headers[k] = req.headers[k];
-  });
-  const saved = JSON.stringify({ url: req.url, headers, body: req.body || '' });
-  const key = isShow ? MEMBER_SHOW_KEY : MEMBER_SIGN_KEY;
-  if ($persistentStore.read(key) !== saved) {
-    $persistentStore.write(saved, key);
-    console.log(isShow ? '会员中心查询请求已存' : '会员中心签到请求已存');
-    notify('高德打车签到', isShow
-      ? '✅ 会员中心查询请求已存，可关闭 GetCookie 后手动跑验证'
-      : '✅ 会员中心签到请求已存');
-  }
-  return true;
-}
+const MEMBER_STATE_KEY = 'GD_member_state';
 
 function captureCredential() {
   const req = $request || {};
   if (!req.url || req.method === 'OPTIONS') return;
-  if (captureMemberRequest(req)) return;
   let ck = null;
   let from = '';
   if (/\/common\/(alipaymini|wxmini)\?_ENCRYPT=/.test(req.url)) {
@@ -302,46 +279,38 @@ async function signOneEnd(end, ck) {
 }
 
 async function signMember(ck) {
-  let showReq = null;
-  try { showReq = JSON.parse($persistentStore.read(MEMBER_SHOW_KEY) || 'null'); } catch (e) { showReq = null; }
-  if (!showReq) {
-    // 内置 2026-12-20 抓包的查询请求模板（已去掉会话头，运行时注入当前 sessionid；
-    // 本地重放实测 code=1）。抓到更新的请求时优先用新的。
-    showReq = JSON.parse(JSON.stringify(MEMBER_SHOW_TEMPLATE));
-    showReq.headers.sessionid = ck.sessionid || '';
-    showReq.headers.Cookie = `sessionid=${ck.sessionid || ''}`;
+  // 不查状态直接签：已签回 102002「已经签过了」，与查询等价（2026-12-21 实测）
+  let state = null;
+  try { state = JSON.parse($persistentStore.read(MEMBER_STATE_KEY) || 'null'); } catch (e) { state = null; }
+  const today = new Date();
+  const dateKey = `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
+  let signDay = 1;
+  if (state && state.date && state.day) {
+    const gap = Math.round((new Date(dateKey) - new Date(state.date)) / 86400000);
+    signDay = gap === 0 ? state.day : (gap === 1 ? (state.day % 7) + 1 : 1);
   }
-  const query = async () => {
-    const r = await post(showReq);
-    if (r.error) return { error: r.error };
-    const daily = r.obj.data && r.obj.data.playMap && r.obj.data.playMap.dailySign;
-    if (String(r.obj.code) !== '1' || !daily || !Array.isArray(daily.signList)) {
-      return { error: r.obj.message || `code=${r.obj.code}` };
-    }
-    const today = daily.signList.find((t) => t && t.date === todayLabel());
-    return today ? { today, daily } : { error: '未找到今日签到数据' };
-  };
-  let q = await query();
-  if (q.error) return `❌ 会员中心：查询失败：${q.error}`;
-  const award = q.today.award && q.today.award.amount != null ? `，奖励 ${q.today.award.amount} 里程` : '';
-  if (Number(q.today.isSign) === 1) return `✅ 会员中心：今日已签到（${q.today.date}${award}）`;
   const done = await post(buildRequest(MEMBER_END.signPath, {
     playID: MEMBER_END.playID,
-    signTerm: q.daily.signTerm,
+    signTerm: 1,
     signType: '1',
-    signDay: q.today.day,
+    signDay,
     ts: Math.floor(Date.now() / 1000),
     miniApp: '1',
     div: ck.div || '',
   }, ck, MEMBER_END));
   if (done.error) return `❌ 会员中心：签到请求失败：${done.error}`;
-  q = await query();
-  if (q.today && Number(q.today.isSign) === 1) {
-    return `✅ 会员中心：签到成功（${q.today.date}${award}）`;
+  const obj = done.obj;
+  if (String(obj.code) === '1' || String(obj.code) === '102002') {
+    $persistentStore.write(JSON.stringify({ date: dateKey, day: signDay }), MEMBER_STATE_KEY);
+    const award = obj.data && obj.data.award && obj.data.award.amount != null
+      ? `，奖励 ${obj.data.award.amount} 里程` : '';
+    return String(obj.code) === '1'
+      ? `✅ 会员中心：签到成功（${todayLabel()}${award}）`
+      : `✅ 会员中心：今日已签到（${todayLabel()}）`;
   }
-  return `❌ 会员中心：签到未生效（${done.obj.message || `code=${done.obj.code}`}），需在 App 里手动签`;
+  if (isAuthFail(obj.message)) return '❌ 会员中心：CK 已失效';
+  return `❌ 会员中心：签到失败：${obj.message || `code=${obj.code}`}`;
 }
-
 async function runSignIn() {
   let ck = null;
   try { ck = JSON.parse($persistentStore.read(CK_KEY) || 'null'); } catch (e) { ck = null; }
