@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.6.1（2026-12-20）
+版本: v1.6.3（2026-12-21）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.6.2';
+const VERSION = 'v1.6.3';
 const CK_KEY = 'GD_Val';
 // 只签旧渠道。会员中心带设备字段后真机仍返回 202（2026-12-20 18:25 实测），
 // 差异未定位前不上线，避免每天误报；设备字段抓取保留，供后续定位。
@@ -327,7 +327,7 @@ async function replayMember() {
   if (Number(q.today.isSign) === 1) return `✅ 会员中心：今日已签到（${q.today.date}${award}）`;
   let signReq = null;
   try { signReq = JSON.parse($persistentStore.read(MEMBER_SIGN_KEY) || 'null'); } catch (e) { signReq = null; }
-  if (!signReq) return '⚠️ 会员中心：今日未签到，还没存签到请求，请在 App 里手动签一次（GetCookie 开着）';
+  if (!signReq) return '⚠️ 会员中心：今日未签到，自动签到未生效，请在 App 里手动签一次';
   const done = await post(signReq);
   if (done.error) return `❌ 会员中心：签到请求失败：${done.error}`;
   q = await query();
