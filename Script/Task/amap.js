@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.6.3（2026-12-21）
+版本: v1.7.0（2026-12-21）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.6.3';
+const VERSION = 'v1.7.0';
 const CK_KEY = 'GD_Val';
 // 只签旧渠道。会员中心带设备字段后真机仍返回 202（2026-12-20 18:25 实测），
 // 差异未定位前不上线，避免每天误报；设备字段抓取保留，供后续定位。
@@ -17,12 +17,12 @@ const CK_KEY = 'GD_Val';
 // channel=h5_common（页面 JS getCommonParams），node=amap。
 // 此前查询返回 202 的差异：真实请求体带设备字段 cifa（约 200 字符）/div/dibv，
 // 脚本没带，请求体短约 360 字节。cifa 等字段在抓 CK 的响应里就有，顺带存下。
+const MEMBER_END = { name: '会员中心', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
+  actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
+  needsDevice: true };
 const ENDS = [
   { name: '旧渠道', host: 'm5.amap.com', node: 'Amap', channel: 'amap',
     actID: '5DRBxfzndQq', playID: '5DRBxfFiaXN', signPath: '/ws/alice/activity/daily_sign/do_sign' },
-  { name: '会员中心', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
-    actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
-    needsDevice: true },
 ];
 const SIGN_SALT = '@oEEln6dQJK7lRfGxQjlyGthZ4loXcRHR';
 // H5 network module channel key (PL-...chunk-vendors.js, 10.10.16).
@@ -159,8 +159,10 @@ function buildRequest(path, extra, ck, end, channelOverride) {
     });
     signFields.channel = channel;
   }
+  const signOrder = path.includes('do_sign')
+    ? ['channel', 'signTerm', 'ts'] : ['channel', 'playID', 'ts'];
   const sign = requestSign(channel, signFields,
-    ['channel', 'playID', 'signTerm', 'ts'].filter((name) => signFields[name] != null));
+    signOrder.filter((name) => signFields[name] != null));
   const signedQuery = channel === 'h5_common'
     ? Object.assign({}, signFields, { sign })
     : { channel, sign };
@@ -299,14 +301,12 @@ async function signOneEnd(end, ck) {
   return `❌ ${end.name}：签到失败：${obj.message || `code=${obj.code}`}`;
 }
 
-async function replayMember() {
+async function signMember(ck) {
   let showReq = null;
   try { showReq = JSON.parse($persistentStore.read(MEMBER_SHOW_KEY) || 'null'); } catch (e) { showReq = null; }
   if (!showReq) {
     // 内置 2026-12-20 抓包的查询请求模板（已去掉会话头，运行时注入当前 sessionid；
     // 本地重放实测 code=1）。抓到更新的请求时优先用新的。
-    let ck = {};
-    try { ck = JSON.parse($persistentStore.read(CK_KEY) || '{}') || {}; } catch (e) { ck = {}; }
     showReq = JSON.parse(JSON.stringify(MEMBER_SHOW_TEMPLATE));
     showReq.headers.sessionid = ck.sessionid || '';
     showReq.headers.Cookie = `sessionid=${ck.sessionid || ''}`;
@@ -319,22 +319,27 @@ async function replayMember() {
       return { error: r.obj.message || `code=${r.obj.code}` };
     }
     const today = daily.signList.find((t) => t && t.date === todayLabel());
-    return today ? { today } : { error: '未找到今日签到数据' };
+    return today ? { today, daily } : { error: '未找到今日签到数据' };
   };
   let q = await query();
   if (q.error) return `❌ 会员中心：查询失败：${q.error}`;
   const award = q.today.award && q.today.award.amount != null ? `，奖励 ${q.today.award.amount} 里程` : '';
   if (Number(q.today.isSign) === 1) return `✅ 会员中心：今日已签到（${q.today.date}${award}）`;
-  let signReq = null;
-  try { signReq = JSON.parse($persistentStore.read(MEMBER_SIGN_KEY) || 'null'); } catch (e) { signReq = null; }
-  if (!signReq) return '⚠️ 会员中心：今日未签到，自动签到未生效，请在 App 里手动签一次';
-  const done = await post(signReq);
+  const done = await post(buildRequest(MEMBER_END.signPath, {
+    playID: MEMBER_END.playID,
+    signTerm: q.daily.signTerm,
+    signType: '1',
+    signDay: q.today.day,
+    ts: Math.floor(Date.now() / 1000),
+    miniApp: '1',
+    div: ck.div || '',
+  }, ck, MEMBER_END));
   if (done.error) return `❌ 会员中心：签到请求失败：${done.error}`;
   q = await query();
   if (q.today && Number(q.today.isSign) === 1) {
     return `✅ 会员中心：签到成功（${q.today.date}${award}）`;
   }
-  return `❌ 会员中心：重放签到未生效（${done.obj.message || `code=${done.obj.code}`}），需在 App 里手动签`;
+  return `❌ 会员中心：签到未生效（${done.obj.message || `code=${done.obj.code}`}），需在 App 里手动签`;
 }
 
 async function runSignIn() {
@@ -347,12 +352,13 @@ async function runSignIn() {
   }
   const lines = [];
   for (const end of ENDS) {
-    let line = await signOneEnd(end, ck);
-    // 会员中心构造请求被服务器拒绝时，退回模板重放查状态，只报一行
-    if (end.needsDevice && line.includes('查询失败')) line = await replayMember();
+    const line = await signOneEnd(end, ck);
     console.log(line.replace(/^\S+ /, ''));
     lines.push(line);
   }
+  const memberLine = await signMember(ck);
+  console.log(memberLine.replace(/^\S+ /, ''));
+  lines.push(memberLine);
   if (lines.every((line) => line.includes('CK 已失效'))) {
     notify('高德打车签到', '❌ CK 已失效，请开启 GetCookie 进打车福利中心重新抓取');
   } else {
