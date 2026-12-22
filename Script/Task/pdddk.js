@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.0.6（2026-12-22）
+版本: v1.0.7（2026-12-22）
 
 用法: 装 PDD-AutoSign 模块或签到合集（二选一），CK 抓取常开，
 每次打开拼多多自动刷新 token；每天 08:18/12:18 自动打卡，抽奖日不抽。
@@ -151,6 +151,7 @@ function captureRequest(req) {
     const now = Date.now();
     if (st.token && st.token !== oldToken) {
         log("CK 已" + (!oldToken ? "获取" : "更新"));
+        if (oldToken) dumpRotateWatch();
         if (!oldToken) {
             notify("拼多多 CK 获取成功", "每日 08:18 自动打卡");
             st.lastTokenNotifyAt = now;
@@ -169,6 +170,21 @@ function captureRequest(req) {
     if (!dirty) return;
     st.updatedAt = now;
     saveState(st);
+}
+
+
+// CK 轮换时把观察缓冲里轮换前的请求路径打进日志，定位换 token 的接口
+function dumpRotateWatch() {
+    try {
+        const list = JSON.parse($persistentStore.read("pdd_rotate_watch_v1") || "[]");
+        if (!Array.isArray(list) || !list.length) return;
+        const pad = function (n) { return String(n).padStart(2, "0"); };
+        log("轮换前最近请求路径（观察模块记录）：");
+        list.slice(-40).forEach(function (e) {
+            const d = new Date(e.t);
+            log(pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()) + " " + e.p);
+        });
+    } catch (e) { /* 无观察数据时静默 */ }
 }
 
 // ---------- 打卡请求 ----------
@@ -288,7 +304,7 @@ function notifyAuthFail(st) {
     if (st.lastAuthNotifyDate === today()) return;
     st.lastAuthNotifyDate = today();
     saveState(st);
-    notify("拼多多 CK 已失效", "开启 GetCookie 后打开拼多多重抓");
+    notify("拼多多 CK 已失效", "打开拼多多即可自动重抓");
 }
 
 // CK 久未刷新时附在成功通知后面提醒（调用方随后会保存状态）
@@ -365,7 +381,7 @@ async function cron() {
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         return notify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", "");
     }
-    log("版本 v1.0.6，开始执行拼多多百亿补贴打卡");
+    log("版本 v1.0.7，开始执行拼多多百亿补贴打卡");
 
     let indexRes;
     try {

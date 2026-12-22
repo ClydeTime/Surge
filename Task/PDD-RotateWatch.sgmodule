@@ -1,0 +1,11 @@
+#!name=拼多多 CK 轮换观察（临时）
+#!desc=只记录拼多多接口路径和时间，不存凭证。CK 轮换时配合打卡脚本日志定位换 token 接口，定位完删除本模块。
+#!author=MartinsKing
+#!category= MK
+# 更新时间：2026-12-22
+
+[Script]
+拼多多轮换观察 = type=http-request,requires-body=0,pattern=^https:\/\/(api|meta|xg)\.pinduoduo\.com\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdd-rotate-watch.js
+
+[MITM]
+hostname = %APPEND% api.pinduoduo.com, meta.pinduoduo.com, xg.pinduoduo.com
