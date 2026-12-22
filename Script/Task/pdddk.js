@@ -3,11 +3,10 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.0.2（2026-12-22）
+版本: v1.0.3（2026-12-22）
 
-用法: 装 PDD-AutoSign 模块（或签到合集 + GetCookie），打开拼多多一次抓 CK，
-每天 08:18/12:18 自动打卡，抽奖日不抽。CK 失效或久未刷新会通知，
-临时开启 GetCookie 打开拼多多重抓即可。
+用法: 装 PDD-AutoSign 模块或签到合集（二选一），CK 抓取常开，
+每次打开拼多多自动刷新 token；每天 08:18/12:18 自动打卡，抽奖日不抽。
 */
 
 const STATE_KEY = "pdd_surge_state_v1";
@@ -356,7 +355,7 @@ async function cron() {
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         return notify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", "");
     }
-    log("版本 v1.0.2，开始执行拼多多百亿补贴打卡");
+    log("版本 v1.0.3，开始执行拼多多百亿补贴打卡");
 
     let indexRes;
     try {

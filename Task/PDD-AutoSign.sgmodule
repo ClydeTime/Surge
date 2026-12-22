@@ -2,10 +2,10 @@
 #!desc=每天08:18/12:18打卡，打开拼多多自动抓CK，抽奖日不抽。源自 ZenmoFeiShi/Qx，与签到合集二选一。
 #!author=MartinsKing
 #!category= MK
-# 更新时间：2026-12-19
+# 更新时间：2026-12-22
 
 [Script]
-拼多多打卡 = type=cron,cronexp=18 8,12 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
+拼多多打卡 = type=cron,cronexp="18 8,12 * * *",script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
 
 拼多多CK(App) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 
