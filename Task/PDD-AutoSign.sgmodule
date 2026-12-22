@@ -7,7 +7,7 @@
 [Script]
 拼多多打卡 = type=cron,cronexp="18 8,12 * * *",script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
 
-拼多多CK(App) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/(alexa\/homepage\/hub|alexa\/cells\/hub\/v3|polemon\/gbdbpdc)\?,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
+拼多多CK(App) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/(alexa\/homepage\/hub|alexa\/cells\/hub\/v3|polemon\/gbdbpdc|search_lego_m1_cards\/lego_view)\?,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 
 [MITM]
 hostname = %APPEND% api.pinduoduo.com
