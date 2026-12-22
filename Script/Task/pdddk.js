@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.0.5（2026-12-22）
+版本: v1.0.6（2026-12-22）
 
 用法: 装 PDD-AutoSign 模块或签到合集（二选一），CK 抓取常开，
 每次打开拼多多自动刷新 token；每天 08:18/12:18 自动打卡，抽奖日不抽。
@@ -16,6 +16,7 @@ const SIGN_PATH = "/brand-burberry/bybt_point/manual_sign";
 const PAGE_URL = "https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing&_pdd_fs=1&_pdd_tc=ffffff&_pdd_sbs=1&access_from=home&anchor_module=point_sign_module";
 const USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Model/iPhone15,3 phh_ios_version/8.35.0 phh_ios_build/202612071710 pversion/0";
 const CAPTURE_LOG_INTERVAL = 10 * 60 * 1000;           // CK 未变化日志最密 10 分钟一次，避免打开 App 时刷屏
+const TOKEN_NOTIFY_INTERVAL = 60 * 60 * 1000;          // CK 更新通知最密 1 小时一次，避免并发抓取重复弹窗
 const CK_AGE_WARN_AFTER = 20 * 24 * 60 * 60 * 1000;   // CK 超 20 天未刷新提醒
 const CK_AGE_WARN_INTERVAL = 7 * 24 * 60 * 60 * 1000;  // 提醒最密 7 天一次
 
@@ -120,6 +121,7 @@ function captureRequest(req) {
         st.tokenCapturedAt = 0;
         st.antiTokenAt = 0;
         st.lastAgeWarnAt = 0;
+        st.lastTokenNotifyAt = 0;
         dirty = true;
     }
 
@@ -148,9 +150,14 @@ function captureRequest(req) {
 
     const now = Date.now();
     if (st.token && st.token !== oldToken) {
-        // 常开抓取下 token 更新只记日志，不通知，避免并发请求重复弹窗
-        if (!oldToken) notify("拼多多 CK 获取成功", "每日 08:18 自动打卡");
         log("CK 已" + (!oldToken ? "获取" : "更新"));
+        if (!oldToken) {
+            notify("拼多多 CK 获取成功", "每日 08:18 自动打卡");
+            st.lastTokenNotifyAt = now;
+        } else if (now - (st.lastTokenNotifyAt || 0) >= TOKEN_NOTIFY_INTERVAL) {
+            notify("拼多多 CK 已更新", "登录凭证已刷新保存");
+            st.lastTokenNotifyAt = now;
+        }
         st.lastCaptureLogAt = now;
         dirty = true;
     } else if (st.token && now - (st.lastCaptureLogAt || 0) >= CAPTURE_LOG_INTERVAL) {
@@ -358,7 +365,7 @@ async function cron() {
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         return notify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", "");
     }
-    log("版本 v1.0.5，开始执行拼多多百亿补贴打卡");
+    log("版本 v1.0.6，开始执行拼多多百亿补贴打卡");
 
     let indexRes;
     try {
