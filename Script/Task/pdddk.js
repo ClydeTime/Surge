@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.0.3（2026-12-22）
+版本: v1.0.4（2026-12-22）
 
 用法: 装 PDD-AutoSign 模块或签到合集（二选一），CK 抓取常开，
 每次打开拼多多自动刷新 token；每天 08:18/12:18 自动打卡，抽奖日不抽。
@@ -150,13 +150,9 @@ function captureRequest(req) {
     if (!dirty) return;
     st.updatedAt = Date.now();
     if (st.token && st.token !== oldToken) {
-        const first = !oldToken;
-        if (first || Date.now() - (st.lastTokenNotifyAt || 0) >= TOKEN_NOTIFY_INTERVAL) {
-            st.lastTokenNotifyAt = Date.now();
-            notify(first ? "拼多多 CK 获取成功" : "拼多多 CK 已更新",
-                first ? "每日 08:18 自动打卡" : "");
-        }
-        log("CK 已" + (first ? "获取" : "更新") + "，anti-token=" + (st.antiToken ? "有" : "无"));
+        // 常开抓取下 token 更新只记日志，不通知，避免并发请求重复弹窗
+        if (!oldToken) notify("拼多多 CK 获取成功", "每日 08:18 自动打卡");
+        log("CK 已" + (!oldToken ? "获取" : "更新"));
     }
     saveState(st);
 }
@@ -355,7 +351,7 @@ async function cron() {
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         return notify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", "");
     }
-    log("版本 v1.0.3，开始执行拼多多百亿补贴打卡");
+    log("版本 v1.0.4，开始执行拼多多百亿补贴打卡");
 
     let indexRes;
     try {
