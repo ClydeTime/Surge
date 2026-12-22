@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.0.1（2026-12-20）
+版本: v1.0.2（2026-12-22）
 
 用法: 装 PDD-AutoSign 模块（或签到合集 + GetCookie），打开拼多多一次抓 CK，
 每天 08:18/12:18 自动打卡，抽奖日不抽。CK 失效或久未刷新会通知，
@@ -356,7 +356,7 @@ async function cron() {
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         return notify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", "");
     }
-    log("版本 v1.0.1，开始执行拼多多百亿补贴打卡");
+    log("版本 v1.0.2，开始执行拼多多百亿补贴打卡");
 
     let indexRes;
     try {
@@ -367,7 +367,8 @@ async function cron() {
     log("查询打卡状态完成（HTTP " + indexRes.status + "）");
 
     // anti-token 过期触发风控时，去掉它重试一次，成功则清除旧值
-    if (st.antiToken && indexRes.json && indexRes.json.success === false && isRisk(indexRes.json)) {
+    if (st.antiToken && (indexRes.status === 424 ||
+        (indexRes.json && indexRes.json.success === false && isRisk(indexRes.json)))) {
         try {
             const retry = await post(st, INDEX_PATH, { access_from: "home", isPostRisk: true }, true);
             if (!isFailed(retry) && !isAuthFail(retry.json)) {
