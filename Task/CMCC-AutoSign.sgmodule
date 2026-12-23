@@ -1,14 +1,13 @@
 #!name=中国移动签到（自动获取 CK）
-#!desc=每天08:05签到并领奖，冷启动App+进签到页自动抓CK。源自 ZenmoFeiShi/Qx（TG@ZenMoFiShi），与签到合集二选一。
+#!desc=每天08:05签到、领奖并完成周三充值日打卡，冷启动App+进签到页/周三充值日页面自动抓CK。源自 ZenmoFeiShi/Qx（TG@ZenMoFiShi），与签到合集二选一。
 #!author=MartinsKing
 #!category= MK
 # 更新时间：2026-12-23
 
 [Script]
 中国移动签到 = type=cron,cronexp=5 8 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/cmcc.js,timeout=60,wake-system=1
-中国移动CK(活动) = type=http-request,requires-body=0,pattern=^https://wx\.10086\.cn/qwhdhub/api/mark/mark31/(markstatus|domark|taskAward/[^/?]+)(\?.*)?$,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/cmcc.js
 中国移动CK(登录) = type=http-request,requires-body=1,max-size=131072,pattern=^https://(wx\.10086\.cn/qwhdsso/appTokenLogin|client\.app\.coc\.10086\.cn/biz-orange/LN/[^/]+/autoLogin)(\?.*)?$,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/cmcc.js
-中国移动CK(会话) = type=http-response,requires-body=0,pattern=^https://wx\.10086\.cn/qwhdhub/qwhdmark/\d+(\?.*)?$,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/cmcc.js
+中国移动CK(会话) = type=http-response,requires-body=0,pattern=^https://wx\.10086\.cn/(qwhdhub/qwhdmark/\d+|hlwyxhdhub/api/wedrecharge/(querySignActInfo|signFinishTask))(\?.*)?$,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/cmcc.js
 中国移动CK(续期) = type=http-response,requires-body=1,max-size=262144,pattern=^https://(wx\.10086\.cn/qwhdsso/appTokenLogin|client\.app\.coc\.10086\.cn/biz-orange/LN/[^/]+/autoLogin)(\?.*)?$,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/cmcc.js
 
 [MITM]

@@ -3,11 +3,12 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/cmcc-sign.snippet
 适配: MartinsKing
-版本: v1.0.1（2026-12-23）
+版本: v1.1.0（2026-12-23）
 
 用法: 装 CMCC-AutoSign 模块或签到合集（二选一），CK 抓取常开，只命中登录与签到接口；
-冷启动中国移动 App 一次保存自动登录模板，再进「我的 → 签到有礼」签到页一次；
-每天 08:05 自动签到并领取可领奖励。
+冷启动中国移动 App 一次保存自动登录模板，再进「我的 → 签到有礼」签到页一次，
+周三充值日打卡需再进一次周三充值日页面抓活动会话；
+每天 08:05 自动签到、领取可领奖励并完成周三充值日打卡。
 */
 
 // ---------- AES / Base64 / UTF-8 / MD5（原作者实现） ----------
@@ -196,7 +197,7 @@ function cmMd5(str) {
 
 // ---------- 常量与状态 ----------
 
-const VERSION = "v1.0.1";
+const VERSION = "v1.1.0";
 const STORE_KEY = "cmcc_surge_state_v1";
 const BASE = "https://wx.10086.cn";
 const DEFAULT_ACTIVITY = "1021122301";
@@ -213,7 +214,15 @@ const SALT = "Leadeon/SecurityOrganization";
 function loadState() {
     try {
         const obj = JSON.parse($persistentStore.read(STORE_KEY) || "{}");
-        return obj && typeof obj === "object" ? obj : {};
+        if (!obj || typeof obj !== "object") return {};
+        // 旧版存的是整串 Cookie，里面可能已有周三充值日会话，迁移出来并只保留需要的字段
+        if (obj.h5Cookie) {
+            const map = cookieHeaderMap(obj.h5Cookie);
+            if (map.HLWHD_SESSION_TOKEN && !obj.hlwhd) obj.hlwhd = map.HLWHD_SESSION_TOKEN;
+            const cleaned = h5CookieOf(map);
+            if (cleaned) obj.h5Cookie = cleaned;
+        }
+        return obj;
     } catch (e) {
         return {};
     }
@@ -307,6 +316,16 @@ function cookieMap(raw) {
     return map;
 }
 
+// 请求头里的 Cookie 串每个分号段都是一个 Cookie，与 Set-Cookie 的属性段不同
+function cookieHeaderMap(raw) {
+    const map = {};
+    String(raw || "").split(";").forEach(function (seg) {
+        const eq = seg.indexOf("=");
+        if (eq >= 1) map[seg.slice(0, eq).trim()] = seg.slice(eq + 1).trim();
+    });
+    return map;
+}
+
 // autoLogin 响应下发的 App 会话是整条 Set-Cookie，登录时原样回传
 function appTokenOf(headers) {
     const raw = headerOf(headers, "set-cookie");
@@ -322,8 +341,25 @@ function h5CookieOf(map) {
     const parts = [];
     if (map.qwhd_center_router) parts.push("qwhd_center_router=" + map.qwhd_center_router);
     if (map.yx) parts.push("yx=" + map.yx);
-    parts.push("QWHD_SESSION_TOKEN=" + map.QWHD_SESSION_TOKEN);
+    if (map.HLWHD_SESSION_TOKEN) parts.push("HLWHD_SESSION_TOKEN=" + map.HLWHD_SESSION_TOKEN);
+    if (map.QWHD_SESSION_TOKEN) parts.push("QWHD_SESSION_TOKEN=" + map.QWHD_SESSION_TOKEN);
     return parts.join("; ");
+}
+
+// 只保留活动会话需要的 Cookie，增量合并轮换下发的新值，不存整串请求头
+const SESSION_COOKIES = ["qwhd_center_router", "yx", "QWHD_SESSION_TOKEN", "HLWHD_SESSION_TOKEN"];
+function mergeSessionCookies(st, map) {
+    const cur = cookieHeaderMap(st.h5Cookie);
+    let changed = false;
+    SESSION_COOKIES.forEach(function (k) {
+        if (map[k] && cur[k] !== map[k]) {
+            cur[k] = map[k];
+            changed = true;
+        }
+    });
+    if (cur.HLWHD_SESSION_TOKEN) st.hlwhd = cur.HLWHD_SESSION_TOKEN;
+    if (changed) st.h5Cookie = h5CookieOf(cur);
+    return changed;
 }
 
 // 从活动页地址里学习 activityId / channelId，学不到就用默认值
@@ -349,8 +385,8 @@ function resetIfNewAccount(st, phone) {
     if (!/^1\d{10}$/.test(String(phone || ""))) return;
     const known = statePhone(st);
     if (known && known !== String(phone)) {
-        ["jwt", "appToken", "h5Cookie", "h5At", "referer", "tpl", "xk", "tplUrl", "tplUa",
-         "base", "notifiedCk", "notifiedTpl", "blockedUntil", "mintAt"].forEach(function (k) { delete st[k]; });
+        ["jwt", "appToken", "h5Cookie", "h5At", "hlwhd", "hlwhdAt", "referer", "tpl", "xk", "tplUrl", "tplUa",
+         "base", "notifiedCk", "notifiedTpl", "notifiedWed", "blockedUntil", "mintAt"].forEach(function (k) { delete st[k]; });
         log(VERSION + " 检测到账号切换，已清除旧账号凭证");
     }
     st.phone = String(phone);
@@ -360,19 +396,23 @@ function resetIfNewAccount(st, phone) {
 function finishCapture(st, labels) {
     const hasCk = !!(st.jwt || st.appToken);
     const hasTpl = !!st.tpl;
-    let msg = "";
+    const msgs = [];
     if (hasCk && !st.notifiedCk) {
         st.notifiedCk = true;
         if (hasTpl) st.notifiedTpl = true;
-        msg = "✅ CK 已获取，之后会自动签到，也可先手动运行「中国移动签到」";
-        if (!hasTpl) msg += "\n⚠️ 自动登录模板未保存，冷启动中国移动 App 一次可自动刷新 CK";
+        msgs.push("✅ CK 已获取，之后会自动签到，也可先手动运行「中国移动签到」");
+        if (!hasTpl) msgs.push("⚠️ 自动登录模板未保存，冷启动中国移动 App 一次可自动刷新 CK");
     } else if (hasTpl && !st.notifiedTpl) {
         st.notifiedTpl = true;
-        msg = "✅ 自动登录模板已保存，CK 可自动刷新";
+        msgs.push("✅ 自动登录模板已保存，CK 可自动刷新");
+    }
+    if (st.hlwhd && !st.notifiedWed) {
+        st.notifiedWed = true;
+        msgs.push("✅ 周三充值日会话已获取，之后会自动打卡");
     }
     saveState(st);
     if (labels.length) log(VERSION + " CK 已更新：" + labels.join("、"));
-    if (msg) notify(st, msg);
+    if (msgs.length) notify(st, msgs.join("\n"));
 }
 
 // ---------- CK 抓取 ----------
@@ -384,16 +424,7 @@ function captureRequest() {
     const st = loadState();
     const labels = [];
 
-    if (/\/qwhdhub\/api\/mark\/mark31\//.test(url)) {
-        const ck = headerOf(headers, "cookie");
-        if (!/(?:^|;\s*)QWHD_SESSION_TOKEN=/.test(ck)) return;
-        if (st.h5Cookie !== ck) labels.push("活动会话");
-        st.h5Cookie = ck;
-        st.h5At = Date.now();
-        const ref = headerOf(headers, "referer");
-        if (/\/qwhdmark\//.test(ref)) st.referer = ref;
-        learnParams(st, url, ref);
-    } else if (/\/qwhdsso\/appTokenLogin/i.test(url)) {
+    if (/\/qwhdsso\/appTokenLogin/i.test(url)) {
         let obj = null;
         try { obj = JSON.parse(body); } catch (e) { return; }
         if (!obj) return;
@@ -442,13 +473,18 @@ function captureResponse() {
     let dirty = false;
 
     const map = cookieMap(headerOf(headers, "set-cookie"));
-    if (map.QWHD_SESSION_TOKEN) {
-        const ck = h5CookieOf(map);
-        if (st.h5Cookie !== ck) labels.push("活动会话");
-        st.h5Cookie = ck;
-        st.h5At = Date.now();
-        if (/\/qwhdmark\//.test(url)) st.referer = url;
-        learnParams(st, url);
+    if (map.QWHD_SESSION_TOKEN || map.HLWHD_SESSION_TOKEN) {
+        const hadHlwhd = st.hlwhd;
+        if (mergeSessionCookies(st, map)) {
+            if (map.QWHD_SESSION_TOKEN) labels.push("活动会话");
+            if (map.HLWHD_SESSION_TOKEN && hadHlwhd !== st.hlwhd) labels.push("周三充值日会话");
+        }
+        if (map.QWHD_SESSION_TOKEN) {
+            st.h5At = Date.now();
+            if (/\/qwhdmark\//.test(url)) st.referer = url;
+            learnParams(st, url);
+        }
+        if (map.HLWHD_SESSION_TOKEN) st.hlwhdAt = Date.now();
     }
 
     if (/\/qwhdsso\/appTokenLogin/i.test(url) && body) {
@@ -476,7 +512,7 @@ function captureResponse() {
         }
     }
 
-    if (labels.length || dirty || map.QWHD_SESSION_TOKEN) finishCapture(st, labels);
+    if (labels.length || dirty || map.QWHD_SESSION_TOKEN || map.HLWHD_SESSION_TOKEN) finishCapture(st, labels);
 }
 
 // ---------- HTTP ----------
@@ -663,7 +699,7 @@ async function establish(st, force) {
         break;
     }
     if (!map.QWHD_SESSION_TOKEN) throw new Error("活动会话未下发 QWHD_SESSION_TOKEN");
-    st.h5Cookie = h5CookieOf(map);
+    mergeSessionCookies(st, map);
     st.h5At = Date.now();
     st.referer = data.url;
     learnParams(st, data.url);
@@ -684,11 +720,72 @@ async function markApi(st, session, path, body) {
         "User-Agent": st.h5Ua || H5_UA,
         "Cookie": session.cookie
     }, JSON.stringify(body || {}));
+    if (mergeSessionCookies(st, cookieMap(headerOf(res.headers, "set-cookie")))) saveState(st);
     if (res.status < 200 || res.status >= 300) throw new Error("接口 HTTP " + res.status);
     let json = null;
     try { json = JSON.parse(res.body || ""); } catch (e) { json = null; }
     if (!json) throw new Error("接口返回无法解析");
     return json;
+}
+
+// 周三充值日认 HLWHD 会话，与签到页的 QWHD 会话不是一回事；每次响应都会轮换下发
+async function wedApi(st, path, body) {
+    const res = await http("post", BASE + "/hlwyxhdhub/api/wedrecharge/" + path, {
+        "Accept": "*/*",
+        "Content-Type": "application/json;charset=UTF-8",
+        "Origin": BASE,
+        "Referer": BASE + "/hlwyxhdhub/act-wedrecharge/index.html",
+        "login-check": "1",
+        "Accept-Language": "zh-CN,zh-Hans;q=0.9",
+        "User-Agent": st.h5Ua || H5_UA,
+        "Cookie": "HLWHD_SESSION_TOKEN=" + st.hlwhd
+    }, JSON.stringify(body || {}));
+    if (mergeSessionCookies(st, cookieMap(headerOf(res.headers, "set-cookie")))) {
+        st.hlwhdAt = Date.now();
+        saveState(st);
+    }
+    if (res.status < 200 || res.status >= 300) throw new Error("接口 HTTP " + res.status);
+    let json = null;
+    try { json = JSON.parse(res.body || ""); } catch (e) { json = null; }
+    if (!json) throw new Error("接口返回无法解析");
+    return json;
+}
+
+async function runWedTask(st) {
+    if (!st.hlwhd) return "⚠️ 周三充值日打卡：未获取活动会话，进一次周三充值日页面自动抓取";
+    let info = await wedApi(st, "querySignActInfo", {});
+    if (info.code === "GOTO_LOGIN") {
+        delete st.hlwhd;
+        delete st.notifiedWed;
+        const cur = cookieHeaderMap(st.h5Cookie);
+        delete cur.HLWHD_SESSION_TOKEN;
+        st.h5Cookie = h5CookieOf(cur);
+        saveState(st);
+        return "❌ 周三充值日打卡：活动会话已失效，进一次周三充值日页面重新抓取";
+    }
+    if (info.code !== "0") return "❌ 周三充值日打卡：查询失败 " + info.code + " " + (info.msg || "");
+    let data = info.data || {};
+    const progress = function (d) {
+        return d.signTimes != null ? "，打卡进度 " + d.signTimes + "/7 天" : "";
+    };
+    if (String(data.isTodaySign) === "1") return "✅ 周三充值日今日已打卡" + progress(data);
+    const tasks = Array.isArray(data.taskList) ? data.taskList : [];
+    const task = tasks.filter(function (t) { return t && t.taskId === "llym"; })[0];
+    if (!task) return "⚠️ 周三充值日打卡：任务列表里没有浏览打卡任务";
+    if (String(task.status) === "2") return "⚠️ 周三充值日打卡：任务已完成但今日未显示打卡，请进页面确认";
+    const fin = await wedApi(st, "signFinishTask", { taskId: "llym" });
+    info = await wedApi(st, "querySignActInfo", {});
+    data = (info && info.data) || {};
+    if (String(data.isTodaySign) === "1") return "✅ 周三充值日打卡成功" + progress(data);
+    return "❌ 周三充值日打卡失败：" + ((fin && fin.code) || "") + " " + ((fin && fin.msg) || "复查未显示已打卡");
+}
+
+async function wedLine(st) {
+    try {
+        return await runWedTask(st);
+    } catch (e) {
+        return "❌ 周三充值日打卡：" + errText(e);
+    }
 }
 
 function signedToday(data, day) {
@@ -710,7 +807,7 @@ async function runTask() {
     const st = loadState();
     ensureBase(st);
     if (!st.jwt && !st.appToken && !st.tpl && !st.h5Cookie) {
-        notify(st, "❌ 尚未获取 CK\n请冷启动中国移动 App 一次，再进「我的 → 签到有礼」签到页一次");
+        notify(st, "❌ 尚未获取 CK\n请冷启动中国移动 App 一次，再进「我的 → 签到有礼」签到页一次\n" + await wedLine(st));
         return;
     }
     try {
@@ -762,20 +859,22 @@ async function runTask() {
             if (i < chances.length - 1) await sleep(1200);
         }
 
+        lines.push(await wedLine(st));
         if (!st.tpl) lines.push("⚠️ 未保存自动登录模板，冷启动 App 一次可自动刷新 CK");
         log(VERSION + " " + lines.join(" | "));
         notify(st, lines.join("\n"));
     } catch (e) {
         const msg = errText(e);
         log(VERSION + " 任务失败：" + msg);
+        const wed = await wedLine(st);
         if (/CK|登录|会话|sid|风控|模板|App/.test(msg)) {
             // 失效后重新抓到 CK 时再通知一次确认
             delete st.notifiedCk;
             delete st.notifiedTpl;
             saveState(st);
-            notify(st, "❌ CK 已失效，请重新获取\n" + msg + "\n请冷启动中国移动 App 一次，再进「我的 → 签到有礼」签到页一次");
+            notify(st, "❌ CK 已失效，请重新获取\n" + msg + "\n请冷启动中国移动 App 一次，再进「我的 → 签到有礼」签到页一次\n" + wed);
         } else {
-            notify(st, "❌ 签到失败\n" + msg.slice(0, 160));
+            notify(st, "❌ 签到失败\n" + msg.slice(0, 160) + "\n" + wed);
         }
     }
 }
