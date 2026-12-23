@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.1（2026-12-21）
+版本: v1.8.2（2026-12-21）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.1';
+const VERSION = 'v1.8.2';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '会员中心', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -35,7 +35,6 @@ function todayLabel() {
 }
 
 // ---------- 抓 CK ----------
-const MEMBER_STATE_KEY = 'GD_member_state';
 
 function captureCredential() {
   const req = $request || {};
@@ -269,15 +268,7 @@ async function signOneEnd(end, ck) {
 }
 
 async function signMember(ck) {
-  let state = null;
-  try { state = JSON.parse($persistentStore.read(MEMBER_STATE_KEY) || 'null'); } catch (e) { state = null; }
-  const today = new Date();
-  const dateKey = `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
-  let signDay = 1;
-  if (state && state.date && state.day) {
-    const gap = Math.round((new Date(dateKey) - new Date(state.date)) / 86400000);
-    signDay = gap === 0 ? state.day : (gap === 1 ? (state.day % 7) + 1 : 1);
-  }
+  const signDay = new Date().getDay() + 1;
   const done = await post(buildRequest(MEMBER_END.signPath, {
     playID: MEMBER_END.playID,
     signTerm: 1,
@@ -290,7 +281,6 @@ async function signMember(ck) {
   if (done.error) return `❌ 会员中心：签到请求失败：${done.error}`;
   const obj = done.obj;
   if (String(obj.code) === '1' || String(obj.code) === '102002') {
-    $persistentStore.write(JSON.stringify({ date: dateKey, day: signDay }), MEMBER_STATE_KEY);
     const award = obj.data && obj.data.award && obj.data.award.amount != null
       ? `，奖励 ${obj.data.award.amount} 里程` : '';
     return String(obj.code) === '1'
