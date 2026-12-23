@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.3（2026-12-21）
+版本: v1.8.4（2026-12-21）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.3';
+const VERSION = 'v1.8.4';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -281,21 +281,11 @@ async function signMember(ck) {
   if (done.error) return `❌ 新渠道：签到请求失败：${done.error}`;
   const obj = done.obj;
   if (String(obj.code) === '1' || String(obj.code) === '102002') {
-    const today = new Date();
-    const dateKey = `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
-    let amount = obj.data && obj.data.award ? obj.data.award.amount : null;
-    if (amount != null) {
-      $persistentStore.write(JSON.stringify({ date: dateKey, award: amount }), 'GD_member_state');
-    } else {
-      try {
-        const saved = JSON.parse($persistentStore.read('GD_member_state') || 'null');
-        if (saved && saved.date === dateKey) amount = saved.award;
-      } catch (e) {}
-    }
+    const amount = obj.data && obj.data.award ? obj.data.award.amount : null;
     const award = amount != null ? `，奖励 ${amount} 里程` : '';
     return String(obj.code) === '1'
       ? `✅ 新渠道：签到成功（${todayLabel()}${award}）`
-      : `✅ 新渠道：今日已签到（${todayLabel()}${award}）`;
+      : `✅ 新渠道：今日已签到（${todayLabel()}）`;
   }
   if (isAuthFail(obj.message)) return '❌ 新渠道：CK 已失效';
   return `❌ 新渠道：签到失败：${obj.message || `code=${obj.code}`}`;
