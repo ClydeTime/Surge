@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/cmcc-sign.snippet
 适配: MartinsKing
-版本: v1.0.0（2026-12-23）
+版本: v1.0.1（2026-12-23）
 
 用法: 装 CMCC-AutoSign 模块或签到合集（二选一），CK 抓取常开，只命中登录与签到接口；
 冷启动中国移动 App 一次保存自动登录模板，再进「我的 → 签到有礼」签到页一次；
@@ -196,7 +196,7 @@ function cmMd5(str) {
 
 // ---------- 常量与状态 ----------
 
-const VERSION = "v1.0.0";
+const VERSION = "v1.0.1";
 const STORE_KEY = "cmcc_surge_state_v1";
 const BASE = "https://wx.10086.cn";
 const DEFAULT_ACTIVITY = "1021122301";
@@ -384,7 +384,7 @@ function captureRequest() {
     const st = loadState();
     const labels = [];
 
-    if (/\/qwhdhub\/api\/mark31\//.test(url)) {
+    if (/\/qwhdhub\/api\/mark\/mark31\//.test(url)) {
         const ck = headerOf(headers, "cookie");
         if (!/(?:^|;\s*)QWHD_SESSION_TOKEN=/.test(ck)) return;
         if (st.h5Cookie !== ck) labels.push("活动会话");
@@ -673,7 +673,7 @@ async function establish(st, force) {
 }
 
 async function markApi(st, session, path, body) {
-    const res = await http("post", BASE + "/qwhdhub/api/mark31/" + path, {
+    const res = await http("post", BASE + "/qwhdhub/api/mark/mark31/" + path, {
         "Accept": "*/*",
         "Content-Type": "application/json;charset=UTF-8",
         "Origin": BASE,
