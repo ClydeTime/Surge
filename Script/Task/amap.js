@@ -3,15 +3,15 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.2（2026-12-21）
+版本: v1.8.3（2026-12-21）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.2';
+const VERSION = 'v1.8.3';
 const CK_KEY = 'GD_Val';
-const MEMBER_END = { name: '会员中心', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
+const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
   needsDevice: true };
 const ENDS = [
@@ -64,7 +64,7 @@ function captureCredential() {
       if (m) sessionid = m[1];
     }
     ck = { userId: content.uid, adiu: content.adiu, sessionid };
-    // 会员中心要的设备字段就在这个响应里，顺带存（cifa/div/dibv/adcode）
+    // 新渠道要的设备字段就在这个响应里，顺带存（cifa/div/dibv/adcode）
     ['cifa', 'div', 'dibv'].forEach((k) => { if (content[k]) ck[k] = content[k]; });
     if (content.adcode) ck.adcode = String(content.adcode);
     from = '高德地图';
@@ -164,7 +164,7 @@ function buildRequest(path, extra, ck, end, channelOverride) {
     node: end.node,
     sign,
   }, end.needsDevice ? {
-    // 会员中心公共参数按页面 JS getCommonParams 对齐，设备字段用抓 CK 时存的
+    // 新渠道公共参数按页面 JS getCommonParams 对齐，设备字段用抓 CK 时存的
     bizVersion: '100100',
     h5version: '10.10.16',
     adcode: ck.adcode || '',
@@ -247,7 +247,7 @@ async function signOneEnd(end, ck) {
     signTerm: daily.signTerm,
     signType: '1',
     signDay: today.day,
-    // 旧渠道原参数 div 为空；会员中心必须保留抓到的设备 div，不能被这里覆盖
+    // 旧渠道原参数 div 为空；新渠道必须保留抓到的设备 div，不能被这里覆盖
     div: end.needsDevice ? (ck.div || '') : '',
   }, ck, end));
   if (done.error) return `❌ ${end.name}：签到请求失败：${done.error}`;
@@ -278,17 +278,27 @@ async function signMember(ck) {
     miniApp: '1',
     div: ck.div || '',
   }, ck, MEMBER_END));
-  if (done.error) return `❌ 会员中心：签到请求失败：${done.error}`;
+  if (done.error) return `❌ 新渠道：签到请求失败：${done.error}`;
   const obj = done.obj;
   if (String(obj.code) === '1' || String(obj.code) === '102002') {
-    const award = obj.data && obj.data.award && obj.data.award.amount != null
-      ? `，奖励 ${obj.data.award.amount} 里程` : '';
+    const today = new Date();
+    const dateKey = `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
+    let amount = obj.data && obj.data.award ? obj.data.award.amount : null;
+    if (amount != null) {
+      $persistentStore.write(JSON.stringify({ date: dateKey, award: amount }), 'GD_member_state');
+    } else {
+      try {
+        const saved = JSON.parse($persistentStore.read('GD_member_state') || 'null');
+        if (saved && saved.date === dateKey) amount = saved.award;
+      } catch (e) {}
+    }
+    const award = amount != null ? `，奖励 ${amount} 里程` : '';
     return String(obj.code) === '1'
-      ? `✅ 会员中心：签到成功（${todayLabel()}${award}）`
-      : `✅ 会员中心：今日已签到（${todayLabel()}）`;
+      ? `✅ 新渠道：签到成功（${todayLabel()}${award}）`
+      : `✅ 新渠道：今日已签到（${todayLabel()}${award}）`;
   }
-  if (isAuthFail(obj.message)) return '❌ 会员中心：CK 已失效';
-  return `❌ 会员中心：签到失败：${obj.message || `code=${obj.code}`}`;
+  if (isAuthFail(obj.message)) return '❌ 新渠道：CK 已失效';
+  return `❌ 新渠道：签到失败：${obj.message || `code=${obj.code}`}`;
 }
 async function runSignIn() {
   let ck = null;
