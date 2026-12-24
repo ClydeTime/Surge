@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.8（2026-12-24）
+版本: v1.8.9（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.8';
+const VERSION = 'v1.8.9';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -290,9 +290,12 @@ function buildMemberQuery(ck) {
   const urlIn = xxteaEncrypt(encodedForm({
     channel: 'h5_common', sign,
   }), key);
+  // 官方查询 body 比 19 字段版大约 200 字符，与通用公共参数集大小吻合，
+  // 故补回公共字段（仍不带 playID/signTerm/signType/signDay）
   const bodyParams = {
     actID: MEMBER_END.actID,
     adCode: ck.adcode || '',
+    adcode: ck.adcode || '',
     adiu: ck.adiu,
     app_lang: 'zh-Hans',
     bizVersion: '100100',
@@ -300,13 +303,21 @@ function buildMemberQuery(ck) {
     channel: 'h5_common',
     cifa: ck.cifa || '',
     dibv: ck.dibv || '',
+    diu: ck.adiu,
     div: ck.div || '',
+    eId: '',
+    enterprise: '0',
     h5version: '10.10.16',
     i18n_tz_offset: '28800000',
     i18n_zone: '156',
+    idfa: ck.adiu,
+    imei: ck.adiu,
     node: MEMBER_END.node,
+    platform: 'ios',
     playIDs: MEMBER_END.playID,
     playTypes: 'dailySign',
+    sign,
+    tid: ck.adiu,
     ts,
     uid: ck.userId,
     userId: ck.userId,
