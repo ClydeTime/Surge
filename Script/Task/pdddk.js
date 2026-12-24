@@ -3,10 +3,12 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.0.7（2026-12-22）
+版本: v1.0.8（2026-12-24）
 
 用法: 装 PDD-AutoSign 模块或签到合集（二选一），CK 抓取常开，
-每次打开拼多多自动刷新 token；每天 08:18/12:18 自动打卡，抽奖日不抽。
+打开拼多多走到首页等接口时刷新 token；每天 08:18/12:18 自动打卡，抽奖日不抽。
+注意: Surge 同一请求只跑第一个匹配的 http-request 脚本，不要再启用
+其他匹配 api.pinduoduo.com 的请求脚本（如旧版轮换观察），会挡住 CK 抓取。
 */
 
 const STATE_KEY = "pdd_surge_state_v1";
@@ -151,7 +153,6 @@ function captureRequest(req) {
     const now = Date.now();
     if (st.token && st.token !== oldToken) {
         log("CK 已" + (!oldToken ? "获取" : "更新"));
-        if (oldToken) dumpRotateWatch();
         if (!oldToken) {
             notify("拼多多 CK 获取成功", "每日 08:18 自动打卡");
             st.lastTokenNotifyAt = now;
@@ -173,19 +174,6 @@ function captureRequest(req) {
 }
 
 
-// CK 轮换时把观察缓冲里轮换前的请求路径打进日志，定位换 token 的接口
-function dumpRotateWatch() {
-    try {
-        const list = JSON.parse($persistentStore.read("pdd_rotate_watch_v1") || "[]");
-        if (!Array.isArray(list) || !list.length) return;
-        const pad = function (n) { return String(n).padStart(2, "0"); };
-        log("轮换前最近请求路径（观察模块记录）：");
-        list.slice(-40).forEach(function (e) {
-            const d = new Date(e.t);
-            log(pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()) + " " + e.p);
-        });
-    } catch (e) { /* 无观察数据时静默 */ }
-}
 
 // ---------- 打卡请求 ----------
 
@@ -277,6 +265,12 @@ function respMsg(json) {
     return String(json.error_msg || json.errorMsg || json.message || json.toast || "");
 }
 
+function respSuffix(json) {
+    const code = respCode(json);
+    const msg = respMsg(json).slice(0, 80);
+    return (code !== null ? "，错误码 " + code : "") + (msg ? "，" + msg : "");
+}
+
 function isAuthFail(json) {
     const code = respCode(json);
     return code === 40001 || code === 40003 || code === 43058;
@@ -301,6 +295,7 @@ function notifyFail(res) {
 
 // CK 失效通知每天最多一次
 function notifyAuthFail(st) {
+    log("服务端判定登录失效，通知重抓 CK");
     if (st.lastAuthNotifyDate === today()) return;
     st.lastAuthNotifyDate = today();
     saveState(st);
@@ -381,7 +376,7 @@ async function cron() {
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         return notify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", "");
     }
-    log("版本 v1.0.7，开始执行拼多多百亿补贴打卡");
+    log("版本 v1.0.8，开始执行拼多多百亿补贴打卡");
 
     let indexRes;
     try {
@@ -389,20 +384,23 @@ async function cron() {
     } catch (e) {
         return notify("拼多多打卡失败", errText(e));
     }
-    log("查询打卡状态完成（HTTP " + indexRes.status + "）");
+    log("查询打卡状态完成（HTTP " + indexRes.status + respSuffix(indexRes.json) +
+        "，anti-token " + (st.antiToken ? "有" : "无") + "）");
 
     // anti-token 过期触发风控时，去掉它重试一次，成功则清除旧值
     if (st.antiToken && (indexRes.status === 424 ||
         (indexRes.json && indexRes.json.success === false && isRisk(indexRes.json)))) {
         try {
             const retry = await post(st, INDEX_PATH, { access_from: "home", isPostRisk: true }, true);
+            log("去掉 anti-token 重试完成（HTTP " + retry.status + respSuffix(retry.json) + "）");
             if (!isFailed(retry) && !isAuthFail(retry.json)) {
                 log("去掉过期 anti-token 后查询成功，已清除");
                 st.antiToken = "";
                 st.antiTokenAt = 0;
                 saveState(st);
-                indexRes = retry;
             }
+            // 以无 anti-token 的结果为准判定 CK 是否真失效，避免误报
+            indexRes = retry;
         } catch (e) {
             log("无 anti-token 重试失败：" + errText(e));
         }
@@ -439,7 +437,7 @@ async function cron() {
     } catch (e) {
         return notify("拼多多打卡失败", errText(e));
     }
-    log("打卡请求已提交（HTTP " + signRes.status + "），复查结果中");
+    log("打卡请求已提交（HTTP " + signRes.status + respSuffix(signRes.json) + "），复查结果中");
 
     if (isAuthFail(signRes.json)) return notifyAuthFail(st);
     if (isFailed(signRes)) {
