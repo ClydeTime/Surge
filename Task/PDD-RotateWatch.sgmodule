@@ -1,11 +1,11 @@
 #!name=拼多多 CK 轮换观察（临时）
-#!desc=临时诊断，只记录拼多多接口路径和时间，不存凭证。已排除 CK 抓取的四条接口，避免挡住抓取（Surge 同一请求只跑第一个匹配的请求脚本），定位完删除本模块。
+#!desc=临时诊断，只记录拼多多接口路径和时间，不存凭证。已排除 CK 抓取的首页接口，避免挡住抓取（Surge 同一请求只跑第一个匹配的请求脚本），定位完删除本模块。
 #!author=MartinsKing
 #!category= MK
 # 更新时间：2026-12-24
 
 [Script]
-拼多多轮换观察 = type=http-request,requires-body=0,pattern=^https:\/\/(api|meta|xg)\.pinduoduo\.com\/(?!api\/(alexa\/homepage\/hub|alexa\/cells\/hub\/v3|polemon\/gbdbpdc|search_lego_m1_cards\/lego_view)(\?|$)),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdd-rotate-watch.js
+拼多多轮换观察 = type=http-request,requires-body=0,pattern=^https:\/\/(api|meta|xg)\.pinduoduo\.com\/(?!api\/alexa\/homepage\/hub(\?|$)),script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdd-rotate-watch.js
 
 [MITM]
 hostname = %APPEND% api.pinduoduo.com, meta.pinduoduo.com, xg.pinduoduo.com
