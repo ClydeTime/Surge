@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.4（2026-12-21）
+版本: v1.8.5（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.4';
+const VERSION = 'v1.8.5';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -212,13 +212,13 @@ function isAuthFail(message) {
 }
 
 // ---------- 签到 ----------
-async function queryToday(end, ck) {
-  const show = await post(buildRequest('/ws/car-place/show', {
+async function queryToday(end, ck, extra) {
+  const show = await post(buildRequest('/ws/car-place/show', Object.assign({
     playID: end.playID,
     playTypes: 'dailySign',
     playIDs: end.playID,
     ts: Date.now(),
-  }, ck, end));
+  }, extra || {}), ck, end));
   if (show.error) return { error: `查询失败：${show.error}` };
   const obj = show.obj;
   if (String(obj.code) !== '1') {
@@ -267,7 +267,32 @@ async function signOneEnd(end, ck) {
   return `❌ ${end.name}：签到失败：${obj.message || `code=${obj.code}`}`;
 }
 
+function awardAmount(today, obj) {
+  const candidates = [
+    today && today.award && today.award.amount,
+    obj && obj.data && obj.data.award && obj.data.award.amount,
+    obj && obj.data && obj.data.amount,
+    obj && obj.award && obj.award.amount,
+    obj && obj.data && obj.data.signAward && obj.data.signAward.amount,
+  ];
+  for (const v of candidates) if (v != null && v !== '') return v;
+  return null;
+}
+
 async function signMember(ck) {
+  // 先查询：查到今日已签到就不再走签到接口；查询走不通再直接签到
+  const query = await queryToday(MEMBER_END, ck, {
+    actID: MEMBER_END.actID,
+    playTypes: 'dailySign',
+    playIDs: MEMBER_END.playID,
+    adCode: ck.adcode || '',
+    node: MEMBER_END.node,
+  });
+  if (!query.error && query.today && Number(query.today.isSign) === 1) {
+    const amount = awardAmount(query.today, null);
+    return `✅ 新渠道：今日已签到（${query.today.date}${amount != null ? `，奖励 ${amount} 里程` : ''}）`;
+  }
+  if (query.error) console.log(`新渠道查询未走通（${query.error}），改走签到接口`);
   const signDay = new Date().getDay() + 1;
   const done = await post(buildRequest(MEMBER_END.signPath, {
     playID: MEMBER_END.playID,
@@ -281,11 +306,22 @@ async function signMember(ck) {
   if (done.error) return `❌ 新渠道：签到请求失败：${done.error}`;
   const obj = done.obj;
   if (String(obj.code) === '1' || String(obj.code) === '102002') {
-    const amount = obj.data && obj.data.award ? obj.data.award.amount : null;
+    // 里程数以复查的今日数据为准，签到响应里没有就靠它补
+    let amount = awardAmount(query.today, obj);
+    if (amount == null) {
+      const verify = await queryToday(MEMBER_END, ck, {
+        actID: MEMBER_END.actID,
+        playTypes: 'dailySign',
+        playIDs: MEMBER_END.playID,
+        adCode: ck.adcode || '',
+        node: MEMBER_END.node,
+      });
+      amount = awardAmount(verify.today, obj);
+    }
     const award = amount != null ? `，奖励 ${amount} 里程` : '';
     return String(obj.code) === '1'
       ? `✅ 新渠道：签到成功（${todayLabel()}${award}）`
-      : `✅ 新渠道：今日已签到（${todayLabel()}）`;
+      : `✅ 新渠道：今日已签到（${todayLabel()}${award}）`;
   }
   if (isAuthFail(obj.message)) return '❌ 新渠道：CK 已失效';
   return `❌ 新渠道：签到失败：${obj.message || `code=${obj.code}`}`;
