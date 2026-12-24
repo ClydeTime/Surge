@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.5（2026-12-24）
+版本: v1.8.6（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.5';
+const VERSION = 'v1.8.6';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -222,7 +222,7 @@ async function queryToday(end, ck, extra) {
   if (show.error) return { error: `查询失败：${show.error}` };
   const obj = show.obj;
   if (String(obj.code) !== '1') {
-    return { error: isAuthFail(obj.message) ? 'CK 已失效' : `查询失败：${obj.message || `code=${obj.code}`}` };
+    return { error: isAuthFail(obj.message) ? 'CK 已失效' : `查询失败：code=${obj.code}，message=${obj.message || '无'}` };
   }
   const daily = obj.data && obj.data.playMap && obj.data.playMap.dailySign;
   if (!obj.data || !obj.data.actID || !daily || !Array.isArray(daily.signList)) {
@@ -287,6 +287,7 @@ async function signMember(ck) {
     playIDs: MEMBER_END.playID,
     adCode: ck.adcode || '',
     node: MEMBER_END.node,
+    ts: Math.floor(Date.now() / 1000),
   });
   if (!query.error && query.today && Number(query.today.isSign) === 1) {
     const amount = awardAmount(query.today, null);
@@ -315,6 +316,7 @@ async function signMember(ck) {
         playIDs: MEMBER_END.playID,
         adCode: ck.adcode || '',
         node: MEMBER_END.node,
+        ts: Math.floor(Date.now() / 1000),
       });
       amount = awardAmount(verify.today, obj);
     }
