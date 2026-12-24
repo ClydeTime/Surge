@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.10（2026-12-24）
+版本: v1.8.11（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.10';
+const VERSION = 'v1.8.11';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -129,8 +129,11 @@ function buildRequest(path, extra, ck, end, channelOverride) {
     });
     signFields.channel = channel;
   }
+  // do_sign 的签名不含 playID（v1.8.10 统一顺序后真机报 Signature verification failed）
+  const signOrder = path.includes('do_sign')
+    ? ['channel', 'signTerm', 'ts'] : ['channel', 'playID', 'ts'];
   const sign = requestSign(channel, signFields,
-    ['channel', 'playID', 'signTerm', 'ts'].filter((name) => signFields[name] != null));
+    signOrder.filter((name) => signFields[name] != null));
   const signedQuery = channel === 'h5_common'
     ? Object.assign({}, signFields, { sign })
     : { channel, sign };
