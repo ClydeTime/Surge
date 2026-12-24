@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.12（2026-12-24）
+版本: v1.8.13（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.12';
+const VERSION = 'v1.8.13';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -286,7 +286,8 @@ function awardAmount(today, obj) {
 // 也不带通用构造里的 platform/tid/imei/sign 等额外字段
 function buildMemberQuery(ck) {
   const key = randomKey();
-  const ts = Math.floor(Date.now() / 1000);
+  // 官方公共参数 ts 为毫秒级，signs 里的 ts 取自同一 params
+  const ts = Date.now();
   const sign = md5(`h5_common${MEMBER_END.playID}${ts}@${H5_COMMON_SIGN_KEY}`).toUpperCase();
   // 官方 bundle: signs=["channel","playID","ts"],URL in 明文为 signs 对象加 sign
   const urlIn = xxteaEncrypt(encodedForm({
