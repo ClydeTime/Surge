@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.16（2026-12-24）
+版本: v1.8.17（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.16';
+const VERSION = 'v1.8.17';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -282,98 +282,8 @@ function awardAmount(today, obj) {
   return null;
 }
 
-// 新渠道查询：playID 单数，不带 playIDs/signTerm/signType/signDay，
-// 也不带通用构造里的 platform/tid/imei/sign 等额外字段
-function buildMemberQuery(ck) {
-  const key = randomKey();
-  // 官方公共参数 ts 为毫秒级，signs 里的 ts 取自同一 params
-  const ts = Date.now();
-  const sign = md5(`h5_common${MEMBER_END.playID}${ts}@${H5_COMMON_SIGN_KEY}`).toUpperCase();
-  // 官方 bundle: signs=["channel","playID","ts"],URL in 明文为 signs 对象加 sign
-  const urlIn = xxteaEncrypt(encodedForm({
-    channel: 'h5_common', playID: MEMBER_END.playID, sign, ts,
-  }), key);
-  // 官方查询 body 比 19 字段版大约 200 字符，与通用公共参数集大小吻合，
-  // 故补回公共字段
-  const bodyParams = {
-    actID: MEMBER_END.actID,
-    adCode: ck.adcode || '',
-    adcode: ck.adcode || '',
-    adiu: ck.adiu,
-    app_lang: 'zh-Hans',
-    bizVersion: '100100',
-    biz_lang: 'zh-Hans',
-    channel: 'h5_common',
-    cifa: ck.cifa || '',
-    dibv: ck.dibv || '',
-    diu: ck.adiu,
-    div: ck.div || '',
-    eId: '',
-    enterprise: '0',
-    h5version: '10.10.16',
-    i18n_tz_offset: '28800000',
-    i18n_zone: '156',
-    idfa: ck.adiu,
-    imei: ck.adiu,
-    node: MEMBER_END.node,
-    platform: 'ios',
-    playID: MEMBER_END.playID,
-    playType: 'dailySign',
-    sign,
-    tid: ck.adiu,
-    ts,
-    uid: ck.userId,
-    userId: ck.userId,
-  };
-  const query = form({
-    adiu: ck.adiu,
-    node: MEMBER_END.node,
-    env: 'prod',
-    xck_channel: 'default',
-    xck: encodeURIComponent(rsaEncrypt(key)),
-    in: encodeURIComponent(urlIn),
-  });
-  return {
-    url: `https://${MEMBER_END.host}/ws/car-place/show?${query}`,
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Accept: 'application/json, text/plain, */*',
-      Origin: 'https://dache.amap.com',
-      Referer: 'https://dache.amap.com/',
-      'User-Agent': ck.ua || UA_MEMBER,
-      asac: '2A21B23WR2ZOZGOT2P15G8',
-      ua: ck.ua || UA_MEMBER,
-      sessionid: ck.sessionid,
-      Cookie: ck.cookie || `sessionid=${ck.sessionid}`,
-    },
-    body: `in=${encodeURIComponent(xxteaEncrypt(encodedForm(bodyParams), key))}`,
-  };
-}
-
-async function queryMember(ck) {
-  const show = await post(buildMemberQuery(ck));
-  if (show.error) return { error: `查询失败：${show.error}` };
-  const obj = show.obj;
-  if (String(obj.code) !== '1') {
-    return { error: isAuthFail(obj.message) ? 'CK 已失效' : `查询失败：code=${obj.code}，message=${obj.message || '无'}` };
-  }
-  const daily = obj.data && obj.data.playMap && obj.data.playMap.dailySign;
-  if (!obj.data || !obj.data.actID || !daily || !Array.isArray(daily.signList)) {
-    return { error: '活动数据异常，活动可能已变更' };
-  }
-  const today = daily.signList.find((t) => t && t.date === todayLabel());
-  if (!today) return { error: '未找到今日签到数据，活动可能已变更' };
-  return { daily, today };
-}
-
 async function signMember(ck) {
-  // 先查询：查到今日已签到就不再走签到接口；查询走不通再直接签到
-  const query = await queryMember(ck);
-  if (!query.error && query.today && Number(query.today.isSign) === 1) {
-    const amount = awardAmount(query.today, null);
-    return `✅ 新渠道：今日已签到（${query.today.date}${amount != null ? `，奖励 ${amount} 里程` : ''}）`;
-  }
-  if (query.error) console.log(`新渠道查询未走通（${query.error}），改走签到接口`);
+  // 新渠道直接签到，重复签到返回 102002 即今日已签到
   const signDay = new Date().getDay() + 1;
   const done = await post(buildRequest(MEMBER_END.signPath, {
     playID: MEMBER_END.playID,
@@ -387,12 +297,7 @@ async function signMember(ck) {
   if (done.error) return `❌ 新渠道：签到请求失败：${done.error}`;
   const obj = done.obj;
   if (String(obj.code) === '1' || String(obj.code) === '102002') {
-    // 里程数以复查的今日数据为准，签到响应里没有就靠它补
-    let amount = awardAmount(query.today, obj);
-    if (amount == null) {
-      const verify = await queryMember(ck);
-      amount = awardAmount(verify.today, obj);
-    }
+    const amount = awardAmount(null, obj);
     const award = amount != null ? `，奖励 ${amount} 里程` : '';
     return String(obj.code) === '1'
       ? `✅ 新渠道：签到成功（${todayLabel()}${award}）`
