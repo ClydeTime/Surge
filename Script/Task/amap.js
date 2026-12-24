@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.6（2026-12-24）
+版本: v1.8.7（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.6';
+const VERSION = 'v1.8.7';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -64,6 +64,7 @@ function captureCredential() {
       if (m) sessionid = m[1];
     }
     ck = { userId: content.uid, adiu: content.adiu, sessionid };
+    if (headers.cookie) ck.cookie = headers.cookie;
     // 新渠道要的设备字段就在这个响应里，顺带存（cifa/div/dibv/adcode）
     ['cifa', 'div', 'dibv'].forEach((k) => { if (content[k]) ck[k] = content[k]; });
     if (content.adcode) ck.adcode = String(content.adcode);
@@ -279,16 +280,78 @@ function awardAmount(today, obj) {
   return null;
 }
 
+// 新渠道查询：明文参数严格按抓包字段集，不带 playID/signTerm/signType/signDay，
+// 也不带通用构造里的 platform/tid/imei/sign 等额外字段
+function buildMemberQuery(ck) {
+  const key = randomKey();
+  const ts = Math.floor(Date.now() / 1000);
+  const sign = md5(`h5_common${MEMBER_END.playID}${ts}@${H5_COMMON_SIGN_KEY}`).toUpperCase();
+  const urlIn = xxteaEncrypt(encodedForm({
+    channel: 'h5_common', playIDs: MEMBER_END.playID, ts, sign,
+  }), key);
+  const bodyParams = {
+    actID: MEMBER_END.actID,
+    adCode: ck.adcode || '',
+    adiu: ck.adiu,
+    app_lang: 'zh-Hans',
+    bizVersion: '100100',
+    biz_lang: 'zh-Hans',
+    channel: 'h5_common',
+    cifa: ck.cifa || '',
+    dibv: ck.dibv || '',
+    div: ck.div || '',
+    h5version: '10.10.16',
+    i18n_tz_offset: '28800000',
+    i18n_zone: '156',
+    node: MEMBER_END.node,
+    playIDs: MEMBER_END.playID,
+    playTypes: 'dailySign',
+    ts,
+    uid: ck.userId,
+    userId: ck.userId,
+  };
+  const query = form({
+    adiu: ck.adiu,
+    node: MEMBER_END.node,
+    env: 'prod',
+    xck_channel: 'default',
+    xck: encodeURIComponent(rsaEncrypt(key)),
+    in: encodeURIComponent(urlIn),
+  });
+  return {
+    url: `https://${MEMBER_END.host}/ws/car-place/show?${query}`,
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json, text/plain, */*',
+      Origin: 'https://dache.amap.com',
+      Referer: 'https://dache.amap.com/',
+      'User-Agent': UA_MEMBER,
+      sessionid: ck.sessionid,
+      Cookie: ck.cookie || `sessionid=${ck.sessionid}`,
+    },
+    body: `in=${encodeURIComponent(xxteaEncrypt(encodedForm(bodyParams), key))}`,
+  };
+}
+
+async function queryMember(ck) {
+  const show = await post(buildMemberQuery(ck));
+  if (show.error) return { error: `查询失败：${show.error}` };
+  const obj = show.obj;
+  if (String(obj.code) !== '1') {
+    return { error: isAuthFail(obj.message) ? 'CK 已失效' : `查询失败：code=${obj.code}，message=${obj.message || '无'}` };
+  }
+  const daily = obj.data && obj.data.playMap && obj.data.playMap.dailySign;
+  if (!obj.data || !obj.data.actID || !daily || !Array.isArray(daily.signList)) {
+    return { error: '活动数据异常，活动可能已变更' };
+  }
+  const today = daily.signList.find((t) => t && t.date === todayLabel());
+  if (!today) return { error: '未找到今日签到数据，活动可能已变更' };
+  return { daily, today };
+}
+
 async function signMember(ck) {
   // 先查询：查到今日已签到就不再走签到接口；查询走不通再直接签到
-  const query = await queryToday(MEMBER_END, ck, {
-    actID: MEMBER_END.actID,
-    playTypes: 'dailySign',
-    playIDs: MEMBER_END.playID,
-    adCode: ck.adcode || '',
-    node: MEMBER_END.node,
-    ts: Math.floor(Date.now() / 1000),
-  });
+  const query = await queryMember(ck);
   if (!query.error && query.today && Number(query.today.isSign) === 1) {
     const amount = awardAmount(query.today, null);
     return `✅ 新渠道：今日已签到（${query.today.date}${amount != null ? `，奖励 ${amount} 里程` : ''}）`;
@@ -310,14 +373,7 @@ async function signMember(ck) {
     // 里程数以复查的今日数据为准，签到响应里没有就靠它补
     let amount = awardAmount(query.today, obj);
     if (amount == null) {
-      const verify = await queryToday(MEMBER_END, ck, {
-        actID: MEMBER_END.actID,
-        playTypes: 'dailySign',
-        playIDs: MEMBER_END.playID,
-        adCode: ck.adcode || '',
-        node: MEMBER_END.node,
-        ts: Math.floor(Date.now() / 1000),
-      });
+      const verify = await queryMember(ck);
       amount = awardAmount(verify.today, obj);
     }
     const award = amount != null ? `，奖励 ${amount} 里程` : '';
