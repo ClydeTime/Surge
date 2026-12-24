@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.9（2026-12-24）
+版本: v1.8.10（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.9';
+const VERSION = 'v1.8.10';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -129,10 +129,8 @@ function buildRequest(path, extra, ck, end, channelOverride) {
     });
     signFields.channel = channel;
   }
-  const signOrder = path.includes('do_sign')
-    ? ['channel', 'signTerm', 'ts'] : ['channel', 'playID', 'ts'];
   const sign = requestSign(channel, signFields,
-    signOrder.filter((name) => signFields[name] != null));
+    ['channel', 'playID', 'signTerm', 'ts'].filter((name) => signFields[name] != null));
   const signedQuery = channel === 'h5_common'
     ? Object.assign({}, signFields, { sign })
     : { channel, sign };
@@ -156,7 +154,7 @@ function buildRequest(path, extra, ck, end, channelOverride) {
     imei: ck.adiu,
     idfa: ck.adiu,
     enterprise: '0',
-    ts: Date.now(),
+    ts: channel === 'h5_common' ? Math.floor(Date.now() / 1000) : Date.now(),
     uid: ck.userId,
     userId: ck.userId,
     channel,
@@ -281,17 +279,17 @@ function awardAmount(today, obj) {
   return null;
 }
 
-// 新渠道查询：明文参数严格按抓包字段集，不带 playID/signTerm/signType/signDay，
+// 新渠道查询：playID 单数，不带 playIDs/signTerm/signType/signDay，
 // 也不带通用构造里的 platform/tid/imei/sign 等额外字段
 function buildMemberQuery(ck) {
   const key = randomKey();
   const ts = Math.floor(Date.now() / 1000);
-  const sign = md5(`h5_common${ts}@${H5_COMMON_SIGN_KEY}`).toUpperCase();
+  const sign = md5(`h5_common${MEMBER_END.playID}${ts}@${H5_COMMON_SIGN_KEY}`).toUpperCase();
   const urlIn = xxteaEncrypt(encodedForm({
     channel: 'h5_common', sign,
   }), key);
   // 官方查询 body 比 19 字段版大约 200 字符，与通用公共参数集大小吻合，
-  // 故补回公共字段（仍不带 playID/signTerm/signType/signDay）
+  // 故补回公共字段
   const bodyParams = {
     actID: MEMBER_END.actID,
     adCode: ck.adcode || '',
@@ -314,7 +312,7 @@ function buildMemberQuery(ck) {
     imei: ck.adiu,
     node: MEMBER_END.node,
     platform: 'ios',
-    playIDs: MEMBER_END.playID,
+    playID: MEMBER_END.playID,
     playTypes: 'dailySign',
     sign,
     tid: ck.adiu,
@@ -468,7 +466,7 @@ function base64Decode(str) {
 
 function xxteaEncrypt(text, keyText) {
   const data = utf8Bytes(text);
-  data.push(0); // 与原实现一致：明文带尾随零字节
+  // 官方 H5 实现不加尾随零字节，填充字按 4-(len%4) 初始化
   const keyBytes = utf8Bytes(keyText);
   while (keyBytes.length < 16) keyBytes.push(0);
   const k = [0, 1, 2, 3].map((i) =>
