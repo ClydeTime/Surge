@@ -3,7 +3,7 @@
 来源: zqzess（原脚本作者）
 参考: https://github.com/lzwme/ql-scripts/blob/main/ql_alipan_signin.ts
 适配: MartinsKing
-版本: v1.0.0（2026-12-19）
+版本: v1.0.1（2026-12-25）
 
 用法: 装签到合集 + GetCookie，开启 GetCookie 打开阿里云盘一次抓 Token，
 抓完关闭；每天 00:12 自动签到并尝试领取奖励。Token 失效会通知，
@@ -16,7 +16,7 @@ const AUTH_URLS = [
     "https://auth.aliyundrive.com/v2/account/token"   // 旧域名兜底
 ];
 const SIGN_URL = "https://member.aliyundrive.com/v1/activity/sign_in_list";
-const REWARD_URL = "https://member.aliyundrive.com/v1/activity/sign_in_reward?_rx-s=mobile";
+const REWARD_URL = "https://member.alipan.com/v1/activity/sign_in_reward";
 
 // ---------- 基础工具 ----------
 
