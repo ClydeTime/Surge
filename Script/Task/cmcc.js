@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/cmcc-sign.snippet
 适配: MartinsKing
-版本: v1.1.0（2026-12-23）
+版本: v1.1.1（2026-12-23）
 
 用法: 装 CMCC-AutoSign 模块或签到合集（二选一），CK 抓取常开，只命中登录与签到接口；
 冷启动中国移动 App 一次保存自动登录模板，再进「我的 → 签到有礼」签到页一次，
@@ -197,7 +197,7 @@ function cmMd5(str) {
 
 // ---------- 常量与状态 ----------
 
-const VERSION = "v1.1.0";
+const VERSION = "v1.1.1";
 const STORE_KEY = "cmcc_surge_state_v1";
 const BASE = "https://wx.10086.cn";
 const DEFAULT_ACTIVITY = "1021122301";
@@ -738,7 +738,7 @@ async function wedApi(st, path, body) {
         "login-check": "1",
         "Accept-Language": "zh-CN,zh-Hans;q=0.9",
         "User-Agent": st.h5Ua || H5_UA,
-        "Cookie": "HLWHD_SESSION_TOKEN=" + st.hlwhd
+        "Cookie": st.hlwhd ? "HLWHD_SESSION_TOKEN=" + st.hlwhd : st.h5Cookie
     }, JSON.stringify(body || {}));
     if (mergeSessionCookies(st, cookieMap(headerOf(res.headers, "set-cookie")))) {
         st.hlwhdAt = Date.now();
@@ -752,8 +752,15 @@ async function wedApi(st, path, body) {
 }
 
 async function runWedTask(st) {
-    if (!st.hlwhd) return "⚠️ 周三充值日打卡：未获取活动会话，进一次周三充值日页面自动抓取";
+    // 没有 HLWHD 时先用签到页会话试一次，响应下发 HLWHD 就能自举
+    const hadHlwhd = !!st.hlwhd;
     let info = await wedApi(st, "querySignActInfo", {});
+    if (info.code === "GOTO_LOGIN" && !hadHlwhd && st.hlwhd) {
+        info = await wedApi(st, "querySignActInfo", {});
+    }
+    if (info.code === "GOTO_LOGIN" && !hadHlwhd && !st.hlwhd) {
+        return "⚠️ 周三充值日打卡：未获取活动会话，进一次周三充值日页面自动抓取";
+    }
     if (info.code === "GOTO_LOGIN") {
         delete st.hlwhd;
         delete st.notifiedWed;
