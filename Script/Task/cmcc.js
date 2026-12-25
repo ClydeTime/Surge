@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/cmcc-sign.snippet
 适配: MartinsKing
-版本: v1.1.1（2026-12-23）
+版本: v1.1.2（2026-12-23）
 
 用法: 装 CMCC-AutoSign 模块或签到合集（二选一），CK 抓取常开，只命中登录与签到接口；
 冷启动中国移动 App 一次保存自动登录模板，再进「我的 → 签到有礼」签到页一次，
@@ -197,7 +197,7 @@ function cmMd5(str) {
 
 // ---------- 常量与状态 ----------
 
-const VERSION = "v1.1.1";
+const VERSION = "v1.1.2";
 const STORE_KEY = "cmcc_surge_state_v1";
 const BASE = "https://wx.10086.cn";
 const DEFAULT_ACTIVITY = "1021122301";
@@ -752,8 +752,21 @@ async function wedApi(st, path, body) {
 }
 
 async function runWedTask(st) {
-    // 没有 HLWHD 时先用签到页会话试一次，响应下发 HLWHD 就能自举
+    // 没有 HLWHD 时先访问活动页入口，入口响应下发 HLWHD 就能自举
     const hadHlwhd = !!st.hlwhd;
+    if (!hadHlwhd) {
+        try {
+            const entry = await http("get", BASE + "/hlwyxhdhub/act-wedrecharge/index.html", {
+                "Accept": "text/html,application/xhtml+xml",
+                "User-Agent": st.h5Ua || H5_UA,
+                "Cookie": st.h5Cookie
+            }, null, true);
+            if (mergeSessionCookies(st, cookieMap(headerOf(entry.headers, "set-cookie")))) {
+                st.hlwhdAt = Date.now();
+                saveState(st);
+            }
+        } catch (e) { /* 入口失败继续走查询判定 */ }
+    }
     let info = await wedApi(st, "querySignActInfo", {});
     if (info.code === "GOTO_LOGIN" && !hadHlwhd && st.hlwhd) {
         info = await wedApi(st, "querySignActInfo", {});
