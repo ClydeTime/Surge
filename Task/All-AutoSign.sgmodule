@@ -19,8 +19,7 @@ NGA刮墙 = type=cron,cronexp=40 8 * * *,script-path=https://raw.githubuserconte
 
 中国移动签到 = type=cron,cronexp=5 8 * * *,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/cmcc.js,timeout=60,wake-system=1
 中国移动CK(登录) = type=http-request,requires-body=1,max-size=131072,pattern=^https://(wx\.10086\.cn/qwhdsso/appTokenLogin|client\.app\.coc\.10086\.cn/biz-orange/LN/[^/]+/autoLogin)(\?.*)?$,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/cmcc.js
-中国移动CK(会话) = type=http-response,requires-body=0,pattern=^https://wx\.10086\.cn/(qwhdhub/qwhdmark/\d+|hlwyxhdhub/api/wedrecharge/(querySignActInfo|signFinishTask))(\?.*)?$,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/cmcc.js
-中国移动CK(续期) = type=http-response,requires-body=1,max-size=262144,pattern=^https://(wx\.10086\.cn/qwhdsso/appTokenLogin|client\.app\.coc\.10086\.cn/biz-orange/LN/[^/]+/autoLogin)(\?.*)?$,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/cmcc.js
+中国移动CK(响应) = type=http-response,requires-body=1,max-size=262144,pattern=^https://(wx\.10086\.cn/(qwhdhub/qwhdmark/\d+|hlwyxhdhub/api/wedrecharge/(querySignActInfo|signFinishTask)|qwhdsso/appTokenLogin)|client\.app\.coc\.10086\.cn/biz-orange/LN/[^/]+/autoLogin)(\?.*)?$,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/cmcc.js
 
 [MITM]
 hostname = %APPEND% api.pinduoduo.com, wx.10086.cn, client.app.coc.10086.cn
