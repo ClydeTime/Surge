@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/cmcc-sign.snippet
 适配: MartinsKing
-版本: v1.1.2（2026-12-23）
+版本: v1.1.3（2026-12-23）
 
 用法: 装 CMCC-AutoSign 模块或签到合集（二选一），CK 抓取常开，只命中登录与签到接口；
 冷启动中国移动 App 一次保存自动登录模板，再进「我的 → 签到有礼」签到页一次，
@@ -197,7 +197,7 @@ function cmMd5(str) {
 
 // ---------- 常量与状态 ----------
 
-const VERSION = "v1.1.2";
+const VERSION = "v1.1.3";
 const STORE_KEY = "cmcc_surge_state_v1";
 const BASE = "https://wx.10086.cn";
 const DEFAULT_ACTIVITY = "1021122301";
@@ -557,10 +557,11 @@ function ensureBase(st) {
     return b;
 }
 
-async function getLoginPage(st) {
-    const actUrl = BASE + "/qwhdhub/qwhdmark/" + (st.activityId || DEFAULT_ACTIVITY) +
+async function getLoginPage(st, actUrlOverride, preloginUrl) {
+    const actUrl = actUrlOverride || BASE + "/qwhdhub/qwhdmark/" + (st.activityId || DEFAULT_ACTIVITY) +
         "?channelId=" + (st.channelId || DEFAULT_CHANNEL);
-    const loginUrl = BASE + "/qwhdsso/login?dlwmh=true&actUrl=" + encodeURIComponent(actUrl);
+    const loginUrl = BASE + "/qwhdsso/login?dlwmh=true&actUrl=" + encodeURIComponent(actUrl) +
+        (preloginUrl ? "&preloginUrl=" + encodeURIComponent(preloginUrl) : "");
     const res = await http("get", loginUrl, {
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "zh-CN,zh-Hans;q=0.9",
@@ -752,20 +753,47 @@ async function wedApi(st, path, body) {
 }
 
 async function runWedTask(st) {
-    // 没有 HLWHD 时先访问活动页入口，入口响应下发 HLWHD 就能自举
+    // 没有 HLWHD 时走 SSO 登录跳到活动页，逐跳收集 Set-Cookie 自举
     const hadHlwhd = !!st.hlwhd;
     if (!hadHlwhd) {
         try {
-            const entry = await http("get", BASE + "/hlwyxhdhub/act-wedrecharge/index.html", {
-                "Accept": "text/html,application/xhtml+xml",
-                "User-Agent": st.h5Ua || H5_UA,
-                "Cookie": st.h5Cookie
-            }, null, true);
-            if (mergeSessionCookies(st, cookieMap(headerOf(entry.headers, "set-cookie")))) {
-                st.hlwhdAt = Date.now();
-                saveState(st);
+            const wedAct = BASE + "/hlwyxhdhub/act-wedrecharge/1024101716?pageId=1849008675699650560&channelId=P00000151539";
+            const lp = await getLoginPage(st, wedAct, BASE + "/hlwyxhdhub/act-wedrecharge/index.html");
+            let resp = null;
+            if (st.jwt) {
+                resp = await postLogin(st, lp, "jwt", st.jwt);
+                if (resp.code !== "SUCCESS") resp = null;
             }
-        } catch (e) { /* 入口失败继续走查询判定 */ }
+            if (!resp && st.appToken) {
+                resp = await postLogin(st, lp, "token", st.appToken);
+                if (resp.code !== "SUCCESS") resp = null;
+            }
+            const data = (resp && resp.data) || {};
+            if (data.jwt) st.jwt = String(data.jwt);
+            if (data.url) {
+                let url = data.url;
+                const map = {};
+                for (let hop = 0; hop < 6; hop++) {
+                    const res = await http("get", url, {
+                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language": "zh-CN,zh-Hans;q=0.9",
+                        "User-Agent": st.h5Ua || H5_UA,
+                        "Cookie": st.h5Cookie
+                    }, null, false);
+                    Object.assign(map, cookieMap(headerOf(res.headers, "set-cookie")));
+                    const loc = headerOf(res.headers, "location");
+                    if (res.status >= 300 && res.status < 400 && loc) {
+                        url = /^https?:\/\//.test(loc) ? loc : BASE + (loc.charAt(0) === "/" ? loc : "/" + loc);
+                        continue;
+                    }
+                    break;
+                }
+                if (mergeSessionCookies(st, map)) {
+                    st.hlwhdAt = Date.now();
+                    saveState(st);
+                }
+            }
+        } catch (e) { /* 自举失败继续走查询判定 */ }
     }
     let info = await wedApi(st, "querySignActInfo", {});
     if (info.code === "GOTO_LOGIN" && !hadHlwhd && st.hlwhd) {
