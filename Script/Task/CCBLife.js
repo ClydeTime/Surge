@@ -1,7 +1,7 @@
 /*
 建行生活签到 — Surge 版
 适配: MartinsKing
-版本: v1.0.0（2026-12-19）
+版本: v1.0.1（2026-12-25）
 */
 
 const $ = new Env('建行生活');
@@ -38,7 +38,46 @@ let bodyStr = $.getdata('JHSH_BODY') || '';  // 签到所需的 body
     }
 		await autoLogin();  // 刷新 session
 		if (!$.token) return;
-    await main(); // 签到主函数
+		await refreshAct();  // 刷新签到活动参数
+    await main(); 
+// 刷新签到活动参数（ACT_ID 等会过期，签到前先查一次）
+function refreshAct() {
+  let opt = {
+    url: `https://yunbusiness.ccb.com/clp_coupon/txCtrl?txcode=A3341A038`,
+    headers: {
+      "MID": $.info?.MID,
+      "Content-Type": "application/json;charset=utf-8",
+      "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_5_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148/CloudMercWebView/UnionPay/1.0 CCBLoongPay",
+      "Accept": "application/json,text/javascript,*/*",
+      "Cookie": $.token
+    },
+    body: bodyStr
+  }
+  return new Promise(resolve => {
+    $.post(opt, async (err, resp, data) => {
+      try {
+        const obj = $.toObj(data);
+        const d = obj && obj.data;
+        $.log(`活动查询 errCode=${obj && obj.errCode} errMsg=${(obj && obj.errMsg) || ''} dataKeys=${d && typeof d === 'object' ? Object.keys(d).join(',') : typeof d}`);
+        const pick = (o) => {
+          if (!o || typeof o !== 'object') return null;
+          if (o.ACT_ID) return o;
+          for (const k of Object.keys(o)) { const r = pick(o[k]); if (r) return r; }
+          return null;
+        };
+        const found = pick(d);
+        if (found) {
+          ['ACT_ID','REGION_CODE','regionCode','chnlType','MEB_ID'].forEach(k => { if (found[k]) $.info[k] = found[k]; });
+          $.setdata($.toStr($.info), 'JHSH_BODY');
+          $.log(`✅ 活动参数已刷新 ACT_ID=${$.info.ACT_ID} REGION_CODE=${$.info.REGION_CODE || $.info.regionCode}`);
+        }
+      } catch (e) { $.log(`活动查询异常 ${e}`); }
+      resolve();
+    });
+  });
+}
+
+// 签到主函数
     if ($.giftList.length > 0) {
       for (let j = 0; j < $.giftList.length; j++) {
         if ($.isGetGift) break;
@@ -145,6 +184,44 @@ async function autoLogin() {
       }
     });
   })
+}
+
+
+// 刷新签到活动参数（ACT_ID 等会过期，签到前先查一次）
+function refreshAct() {
+  let opt = {
+    url: `https://yunbusiness.ccb.com/clp_coupon/txCtrl?txcode=A3341A038`,
+    headers: {
+      "MID": $.info?.MID,
+      "Content-Type": "application/json;charset=utf-8",
+      "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_5_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148/CloudMercWebView/UnionPay/1.0 CCBLoongPay",
+      "Accept": "application/json,text/javascript,*/*",
+      "Cookie": $.token
+    },
+    body: bodyStr
+  }
+  return new Promise(resolve => {
+    $.post(opt, async (err, resp, data) => {
+      try {
+        const obj = $.toObj(data);
+        const d = obj && obj.data;
+        $.log(`活动查询 errCode=${obj && obj.errCode} errMsg=${(obj && obj.errMsg) || ''} dataKeys=${d && typeof d === 'object' ? Object.keys(d).join(',') : typeof d}`);
+        const pick = (o) => {
+          if (!o || typeof o !== 'object') return null;
+          if (o.ACT_ID) return o;
+          for (const k of Object.keys(o)) { const r = pick(o[k]); if (r) return r; }
+          return null;
+        };
+        const found = pick(d);
+        if (found) {
+          ['ACT_ID','REGION_CODE','regionCode','chnlType','MEB_ID'].forEach(k => { if (found[k]) $.info[k] = found[k]; });
+          $.setdata($.toStr($.info), 'JHSH_BODY');
+          $.log(`✅ 活动参数已刷新 ACT_ID=${$.info.ACT_ID} REGION_CODE=${$.info.REGION_CODE || $.info.regionCode}`);
+        }
+      } catch (e) { $.log(`活动查询异常 ${e}`); }
+      resolve();
+    });
+  });
 }
 
 // 签到主函数
