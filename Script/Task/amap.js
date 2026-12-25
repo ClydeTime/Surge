@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.17（2026-12-24）
+版本: v1.8.18（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.17';
+const VERSION = 'v1.8.18';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -331,162 +331,7 @@ async function runSignIn() {
 }
 
 // ---------- 加密（XXTEA / RSA PKCS#1 v1.5 / MD5 / Base64） ----------
-function utf8Bytes(str) {
-  const bytes = [];
-  for (let i = 0; i < str.length; i++) {
-    let c = str.charCodeAt(i);
-    if (c < 0x80) bytes.push(c);
-    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
-    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
-      const c2 = str.charCodeAt(++i);
-      c = 0x10000 + ((c & 0x3ff) << 10) + (c2 & 0x3ff);
-      bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
-    } else bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
-  }
-  return bytes;
-}
-
-const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-function base64Encode(bytes) {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i];
-    const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
-    const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
-    out += B64[a >> 2] + B64[((a & 3) << 4) | (b >> 4)];
-    out += i + 1 < bytes.length ? B64[((b & 15) << 2) | (c >> 6)] : '=';
-    out += i + 2 < bytes.length ? B64[c & 63] : '=';
-  }
-  return out;
-}
-
-function base64Decode(str) {
-  const clean = String(str).replace(/[^A-Za-z0-9+/=]/g, '');
-  let out = '';
-  for (let i = 0; i < clean.length; i += 4) {
-    const a = B64.indexOf(clean[i]);
-    const b = B64.indexOf(clean[i + 1]);
-    const c = clean[i + 2] === '=' ? -1 : B64.indexOf(clean[i + 2]);
-    const d = clean[i + 3] === '=' ? -1 : B64.indexOf(clean[i + 3]);
-    if (a < 0 || b < 0) break;
-    out += String.fromCharCode((a << 2) | (b >> 4));
-    if (c >= 0) out += String.fromCharCode(((b & 15) << 4) | (c >> 2));
-    if (d >= 0) out += String.fromCharCode(((c & 3) << 6) | d);
-  }
-  return out;
-}
-
-function xxteaEncrypt(text, keyText) {
-  const data = utf8Bytes(text);
-  data.push(0); // 官方 UTF-8 编码 W() 返回带尾随零字节的数组
-  const keyBytes = utf8Bytes(keyText);
-  while (keyBytes.length < 16) keyBytes.push(0);
-  const k = [0, 1, 2, 3].map((i) =>
-    (keyBytes[i * 4] | (keyBytes[i * 4 + 1] << 8) | (keyBytes[i * 4 + 2] << 16) | (keyBytes[i * 4 + 3] << 24)) | 0);
-  const n = Math.floor(data.length / 4) + 1;
-  const pad = 4 - (data.length % 4);
-  const v = new Array(n).fill((pad | (pad << 8) | (pad << 16) | (pad << 24)) | 0);
-  data.forEach((byte, i) => {
-    v[i >> 2] = (v[i >> 2] & ~(0xff << ((i & 3) << 3))) | (byte << ((i & 3) << 3));
-  });
-  const mx = (sum, y, z, p, e) =>
-    ((((z >>> 5) ^ (y << 2)) + ((y >>> 3) ^ (z << 4))) ^ ((sum ^ y) + (k[(p & 3) ^ e] ^ z))) | 0;
-  let rounds = Math.floor(6 + 52 / n);
-  let sum = 0;
-  let z = v[n - 1];
-  while (rounds-- > 0) {
-    sum = (sum + 0x9e3779b9) | 0;
-    const e = (sum >>> 2) & 3;
-    for (let p = 0; p < n - 1; p++) {
-      const y = v[p + 1];
-      v[p] = (v[p] + mx(sum, y, z, p, e)) | 0;
-      z = v[p];
-    }
-    const y = v[0];
-    v[n - 1] = (v[n - 1] + mx(sum, y, z, n - 1, e)) | 0;
-    z = v[n - 1];
-  }
-  const bytes = [];
-  v.forEach((word) => {
-    bytes.push(word & 0xff, (word >> 8) & 0xff, (word >> 16) & 0xff, (word >> 24) & 0xff);
-  });
-  return base64Encode(bytes);
-}
-
-function rsaEncrypt(text) {
-  const msg = utf8Bytes(text);
-  const size = 128; // 1024 位公钥
-  const psLen = size - msg.length - 3;
-  const bytes = [0, 2];
-  for (let i = 0; i < psLen; i++) bytes.push(1 + Math.floor(Math.random() * 255));
-  bytes.push(0, ...msg);
-  let m = 0n;
-  bytes.forEach((b) => { m = (m << 8n) | BigInt(b); });
-  const modulus = BigInt(`0x${RSA_MODULUS}`);
-  let result = 1n;
-  let base = m % modulus;
-  let exp = 65537n;
-  while (exp > 0n) {
-    if (exp & 1n) result = (result * base) % modulus;
-    base = (base * base) % modulus;
-    exp >>= 1n;
-  }
-  const out = new Array(size).fill(0);
-  for (let i = size - 1; i >= 0 && result > 0n; i--) {
-    out[i] = Number(result & 0xffn);
-    result >>= 8n;
-  }
-  return base64Encode(out);
-}
-
-function md5(input) {
-  const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
-  const K = [];
-  for (let i = 0; i < 64; i++) K.push(Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0);
-  const bytes = utf8Bytes(input);
-  const bitLen = bytes.length * 8;
-  bytes.push(0x80);
-  while (bytes.length % 64 !== 56) bytes.push(0);
-  for (let i = 0; i < 8; i++) bytes.push(Math.floor(bitLen / Math.pow(2, 8 * i)) & 0xff);
-  let a0 = 0x67452301 | 0;
-  let b0 = 0xefcdab89 | 0;
-  let c0 = 0x98badcfe | 0;
-  let d0 = 0x10325476 | 0;
-  const rotl = (x, c) => (x << c) | (x >>> (32 - c));
-  for (let chunk = 0; chunk < bytes.length; chunk += 64) {
-    const M = [];
-    for (let i = 0; i < 16; i++) {
-      const j = chunk + i * 4;
-      M.push((bytes[j] | (bytes[j + 1] << 8) | (bytes[j + 2] << 16) | (bytes[j + 3] << 24)) | 0);
-    }
-    let A = a0;
-    let B = b0;
-    let C = c0;
-    let D = d0;
-    for (let i = 0; i < 64; i++) {
-      let F;
-      let g;
-      if (i < 16) { F = (B & C) | (~B & D); g = i; }
-      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
-      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
-      else { F = C ^ (B | ~D); g = (7 * i) % 16; }
-      F = (F + A + K[i] + M[g]) | 0;
-      A = D;
-      D = C;
-      C = B;
-      B = (B + rotl(F, S[i])) | 0;
-    }
-    a0 = (a0 + A) | 0;
-    b0 = (b0 + B) | 0;
-    c0 = (c0 + C) | 0;
-    d0 = (d0 + D) | 0;
-  }
-  return [a0, b0, c0, d0].map((word) =>
-    [0, 8, 16, 24].map((shift) => ((word >> shift) & 0xff).toString(16).padStart(2, '0')).join('')).join('');
-}
+function utf8Bytes(t){const n=[];for(let e=0;e<t.length;e++){let o=t.charCodeAt(e);if(o<128)n.push(o);else if(o<2048)n.push(192|o>>6,128|63&o);else if(o>=55296&&o<=56319&&e+1<t.length){o=65536+((1023&o)<<10)+(1023&t.charCodeAt(++e)),n.push(240|o>>18,128|o>>12&63,128|o>>6&63,128|63&o)}else n.push(224|o>>12,128|o>>6&63,128|63&o)}return n}const B64="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";function base64Encode(t){let n="";for(let e=0;e<t.length;e+=3){const o=t[e],r=e+1<t.length?t[e+1]:0,s=e+2<t.length?t[e+2]:0;n+=B64[o>>2]+B64[(3&o)<<4|r>>4],n+=e+1<t.length?B64[(15&r)<<2|s>>6]:"=",n+=e+2<t.length?B64[63&s]:"="}return n}function base64Decode(t){const n=String(t).replace(/[^A-Za-z0-9+/=]/g,"");let e="";for(let t=0;t<n.length;t+=4){const o=B64.indexOf(n[t]),r=B64.indexOf(n[t+1]),s="="===n[t+2]?-1:B64.indexOf(n[t+2]),f="="===n[t+3]?-1:B64.indexOf(n[t+3]);if(o<0||r<0)break;e+=String.fromCharCode(o<<2|r>>4),s>=0&&(e+=String.fromCharCode((15&r)<<4|s>>2)),f>=0&&(e+=String.fromCharCode((3&s)<<6|f))}return e}function xxteaEncrypt(t,n){const e=utf8Bytes(t);e.push(0);const o=utf8Bytes(n);for(;o.length<16;)o.push(0);const r=[0,1,2,3].map(t=>o[4*t]|o[4*t+1]<<8|o[4*t+2]<<16|o[4*t+3]<<24),s=Math.floor(e.length/4)+1,f=4-e.length%4,l=new Array(s).fill(f|f<<8|f<<16|f<<24);e.forEach((t,n)=>{l[n>>2]=l[n>>2]&~(255<<((3&n)<<3))|t<<((3&n)<<3)});const h=(t,n,e,o,s)=>(e>>>5^n<<2)+(n>>>3^e<<4)^(t^n)+(r[3&o^s]^e);let c=Math.floor(6+52/s),a=0,u=l[s-1];for(;c-- >0;){a=a+2654435769|0;const t=a>>>2&3;for(let n=0;n<s-1;n++){const e=l[n+1];l[n]=l[n]+h(a,e,u,n,t)|0,u=l[n]}const n=l[0];l[s-1]=l[s-1]+h(a,n,u,s-1,t)|0,u=l[s-1]}const i=[];return l.forEach(t=>{i.push(255&t,t>>8&255,t>>16&255,t>>24&255)}),base64Encode(i)}function rsaEncrypt(t){const n=utf8Bytes(t),e=128-n.length-3,o=[0,2];for(let t=0;t<e;t++)o.push(1+Math.floor(255*Math.random()));o.push(0,...n);let r=0n;o.forEach(t=>{r=r<<8n|BigInt(t)});const s=BigInt(`0x${RSA_MODULUS}`);let f=1n,l=r%s,h=65537n;for(;h>0n;)1n&h&&(f=f*l%s),l=l*l%s,h>>=1n;const c=new Array(128).fill(0);for(let t=127;t>=0&&f>0n;t--)c[t]=Number(0xffn&f),f>>=8n;return base64Encode(c)}function md5(t){const n=[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21],e=[];for(let t=0;t<64;t++)e.push(0|Math.floor(4294967296*Math.abs(Math.sin(t+1))));const o=utf8Bytes(t),r=8*o.length;for(o.push(128);o.length%64!=56;)o.push(0);for(let t=0;t<8;t++)o.push(255&Math.floor(r/Math.pow(2,8*t)));let s=1732584193,f=-271733879,l=-1732584194,h=271733878;const c=(t,n)=>t<<n|t>>>32-n;for(let t=0;t<o.length;t+=64){const r=[];for(let n=0;n<16;n++){const e=t+4*n;r.push(o[e]|o[e+1]<<8|o[e+2]<<16|o[e+3]<<24)}let a=s,u=f,i=l,g=h;for(let t=0;t<64;t++){let o,s;t<16?(o=u&i|~u&g,s=t):t<32?(o=g&u|~g&i,s=(5*t+1)%16):t<48?(o=u^i^g,s=(3*t+5)%16):(o=i^(u|~g),s=7*t%16),o=o+a+e[t]+r[s]|0,a=g,g=i,i=u,u=u+c(o,n[t])|0}s=s+a|0,f=f+u|0,l=l+i|0,h=h+g|0}return[s,f,l,h].map(t=>[0,8,16,24].map(n=>(t>>n&255).toString(16).padStart(2,"0")).join("")).join("")}
 
 // ---------- 入口 ----------
 (async () => {
