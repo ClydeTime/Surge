@@ -1,7 +1,7 @@
 /*
 建行生活签到 — Surge 版
 适配: MartinsKing
-版本: v1.0.1（2026-12-25）
+版本: v1.0.2（2026-12-25）
 */
 
 const $ = new Env('建行生活');
@@ -58,6 +58,7 @@ function refreshAct() {
       try {
         const obj = $.toObj(data);
         const d = obj && obj.data;
+        $.log(`存的参数 ACT_ID=${$.info.ACT_ID} REGION_CODE=${$.info.REGION_CODE} regionCode=${$.info.regionCode} chnlType=${$.info.chnlType} bodyKeys=${Object.keys($.info).join(',')}`);
         $.log(`活动查询 errCode=${obj && obj.errCode} errMsg=${(obj && obj.errMsg) || ''} dataKeys=${d && typeof d === 'object' ? Object.keys(d).join(',') : typeof d}`);
         const pick = (o) => {
           if (!o || typeof o !== 'object') return null;
@@ -205,6 +206,7 @@ function refreshAct() {
       try {
         const obj = $.toObj(data);
         const d = obj && obj.data;
+        $.log(`存的参数 ACT_ID=${$.info.ACT_ID} REGION_CODE=${$.info.REGION_CODE} regionCode=${$.info.regionCode} chnlType=${$.info.chnlType} bodyKeys=${Object.keys($.info).join(',')}`);
         $.log(`活动查询 errCode=${obj && obj.errCode} errMsg=${(obj && obj.errMsg) || ''} dataKeys=${d && typeof d === 'object' ? Object.keys(d).join(',') : typeof d}`);
         const pick = (o) => {
           if (!o || typeof o !== 'object') return null;
