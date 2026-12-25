@@ -3,7 +3,7 @@
 来源: sazs34 BDTB_DailyBonus、MartinsKing 原版（参考 Nobyda、chavyleung）
 参考: https://github.com/mickeu/surge/commit/b6aae91f1a972f4fad2ee0a74bfa2acb2ea935a7
 适配: MartinsKing
-版本: v1.0.0（2026-12-19）
+版本: v1.0.1（2026-12-25）
 
 用法: 装 TieBa-AutoSign 模块（或签到合集 + GetCookie），打开贴吧 App 一次抓 CK，
 每天 09:00 自动签到全部关注贴吧。CK 失效会通知，临时开启 GetCookie 打开贴吧重抓。
@@ -32,8 +32,10 @@ function saveState(state) {
   $persistentStore.write(JSON.stringify(state), STATE_KEY);
 }
 
-function notify(title, body) {
-  $notification.post(title, "", body || "");
+const VERSION = "v1.0.1";
+
+function notify(body) {
+  $notification.post("贴吧签到", "", body || "");
 }
 
 function log(text) {
@@ -87,12 +89,12 @@ function captureCookie() {
     return $done({});
   }
   if (!$persistentStore.write(cookie, COOKIE_KEY)) {
-    notify("贴吧 CK 保存失败", "持久化写入失败，请重试打开贴吧");
+    notify("❌ CK 保存失败，持久化写入失败，请重试打开贴吧");
     return $done({});
   }
   // 换了 CK（可能换账号）：清当日完成/失效提醒标记，允许当天重新签
   saveState({});
-  notify("贴吧 CK 已更新", "可关闭 GetCookie，等待每日自动签到");
+  notify("✅ CK 已更新，可关闭 GetCookie，等待每日自动签到");
   $done({});
 }
 
@@ -152,7 +154,7 @@ async function signWithRetry(cookie, tbs, forumName) {
 async function runSign() {
   const cookie = $persistentStore.read(COOKIE_KEY);
   if (!cookie) {
-    notify("贴吧签到失败", "未抓到 CK，请开启 GetCookie 打开贴吧一次");
+    notify("❌ 未抓到 CK，请开启 GetCookie 打开贴吧一次");
     return $done({});
   }
   const state = loadState();
@@ -165,7 +167,7 @@ async function runSign() {
   try {
     list = await fetchForums(cookie);
   } catch (e) {
-    notify("贴吧签到失败", "获取关注列表失败：" + ((e && e.message) || e));
+    notify("❌ 获取关注列表失败：" + ((e && e.message) || e));
     return $done({});
   }
 
@@ -177,12 +179,12 @@ async function runSign() {
     if (state.authNotifyDate !== today()) {
       state.authNotifyDate = today();
       saveState(state);
-      notify("贴吧签到失败", "CK 可能已失效，请开启 GetCookie 打开贴吧重抓");
+      notify("❌ CK 可能已失效，请开启 GetCookie 打开贴吧重抓");
     }
     return $done({});
   }
   if (forums.length === 0) {
-    notify("贴吧签到失败", "未找到关注的贴吧");
+    notify("⚠️ 未找到关注的贴吧");
     return $done({});
   }
 
@@ -216,25 +218,25 @@ async function runSign() {
     state.doneDate = today();
     delete state.authNotifyDate;
     saveState(state);
-    notify("贴吧签到完成 " + total + "/" + total,
-      "成功 " + success + " · 已签 " + already);
+    notify("✅ 签到完成 " + total + "/" + total + "，成功 " + success + " · 已签 " + already);
   } else {
     const shown = failures.slice(0, 3).join("、") + (failures.length > 3 ? " 等" : "");
-    notify("贴吧签到" + (success + already > 0 ? "部分失败 " : "失败 ") +
-      (success + already) + "/" + total,
-      "成功 " + success + " · 已签 " + already + " · 失败 " + failures.length + "：" + shown);
+    notify((success + already > 0 ? "⚠️ 部分失败 " : "❌ 签到失败 ") +
+      (success + already) + "/" + total + "，成功 " + success + " · 已签 " + already +
+      " · 失败 " + failures.length + "：" + shown);
   }
   $done({});
 }
 
 // ---------- 入口 ----------
 
+log(VERSION);
 if (typeof $request !== "undefined" && $request) {
   captureCookie();
 } else {
   runSign().catch(function (e) {
     log("未捕获异常：" + ((e && e.stack) || e));
-    notify("贴吧签到失败", "脚本异常：" + ((e && e.message) || e));
+    notify("❌ 脚本异常：" + ((e && e.message) || e));
     $done({});
   });
 }
