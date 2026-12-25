@@ -1,7 +1,7 @@
 /*
 建行生活签到 — Surge 版
 适配: MartinsKing
-版本: v1.0.2（2026-12-25）
+版本: v1.0.3（2026-12-25）
 */
 
 const $ = new Env('建行生活');
@@ -51,7 +51,7 @@ function refreshAct() {
       "Accept": "application/json,text/javascript,*/*",
       "Cookie": $.token
     },
-    body: bodyStr
+    body: $.toStr({ REGION_CODE: $.info.REGION_CODE, regionCode: $.info.regionCode, chnlType: $.info.chnlType, MEB_ID: $.info.MEB_ID })
   }
   return new Promise(resolve => {
     $.post(opt, async (err, resp, data) => {
@@ -199,7 +199,7 @@ function refreshAct() {
       "Accept": "application/json,text/javascript,*/*",
       "Cookie": $.token
     },
-    body: bodyStr
+    body: $.toStr({ REGION_CODE: $.info.REGION_CODE, regionCode: $.info.regionCode, chnlType: $.info.chnlType, MEB_ID: $.info.MEB_ID })
   }
   return new Promise(resolve => {
     $.post(opt, async (err, resp, data) => {
