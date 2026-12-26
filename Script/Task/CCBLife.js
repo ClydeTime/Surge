@@ -1,7 +1,7 @@
 /*
 建行生活签到 — Surge 版
 适配: MartinsKing
-版本: v1.0.3（2026-12-25）
+版本: v1.0.4（2026-12-26）
 */
 
 const $ = new Env('建行生活');
@@ -51,7 +51,7 @@ function refreshAct() {
       "Accept": "application/json,text/javascript,*/*",
       "Cookie": $.token
     },
-    body: $.toStr({ REGION_CODE: $.info.REGION_CODE, regionCode: $.info.regionCode, chnlType: $.info.chnlType, MEB_ID: $.info.MEB_ID })
+    body: $.toStr({ ACT_ID: '1585311938262024193', REGION_CODE: $.info.REGION_CODE, regionCode: $.info.regionCode, chnlType: $.info.chnlType, MEB_ID: $.info.MEB_ID })
   }
   return new Promise(resolve => {
     $.post(opt, async (err, resp, data) => {
@@ -67,6 +67,7 @@ function refreshAct() {
           return null;
         };
         const found = pick(d);
+        $.info.ACT_ID = '1585311938262024193';
         if (found) {
           ['ACT_ID','REGION_CODE','regionCode','chnlType','MEB_ID'].forEach(k => { if (found[k]) $.info[k] = found[k]; });
           $.setdata($.toStr($.info), 'JHSH_BODY');
@@ -199,7 +200,7 @@ function refreshAct() {
       "Accept": "application/json,text/javascript,*/*",
       "Cookie": $.token
     },
-    body: $.toStr({ REGION_CODE: $.info.REGION_CODE, regionCode: $.info.regionCode, chnlType: $.info.chnlType, MEB_ID: $.info.MEB_ID })
+    body: $.toStr({ ACT_ID: '1585311938262024193', REGION_CODE: $.info.REGION_CODE, regionCode: $.info.regionCode, chnlType: $.info.chnlType, MEB_ID: $.info.MEB_ID })
   }
   return new Promise(resolve => {
     $.post(opt, async (err, resp, data) => {
@@ -215,6 +216,7 @@ function refreshAct() {
           return null;
         };
         const found = pick(d);
+        $.info.ACT_ID = '1585311938262024193';
         if (found) {
           ['ACT_ID','REGION_CODE','regionCode','chnlType','MEB_ID'].forEach(k => { if (found[k]) $.info[k] = found[k]; });
           $.setdata($.toStr($.info), 'JHSH_BODY');
