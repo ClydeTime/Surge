@@ -3,11 +3,11 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/cmcc-sign.snippet
 适配: MartinsKing
-版本: v1.1.8（2026-12-26）
+版本: v1.1.9（2026-12-26）
 
 用法: 装 CMCC-AutoSign 模块或签到合集（二选一），CK 抓取常开，只命中登录与签到接口；
 冷启动中国移动 App 一次保存自动登录模板，再进「我的 → 签到有礼」签到页一次，
-周三充值日打卡需再进一次周三充值日页面抓活动会话；
+周三充值日活动会话由脚本走 SSO 自举，无需进页面；
 每天 08:05 自动签到、领取可领奖励并完成周三充值日打卡。
 */
 
@@ -16,7 +16,7 @@ var CM_AES=function(){var r,n=new Uint8Array(256),t=new Uint8Array(256),a=new Ui
 
 // ---------- 常量与状态 ----------
 
-const VERSION = "v1.1.8";
+const VERSION = "v1.1.9";
 const STORE_KEY = "cmcc_surge_state_v1";
 const BASE = "https://wx.10086.cn";
 const DEFAULT_ACTIVITY = "1021122301";
@@ -629,11 +629,6 @@ async function runWedTask(st) {
     };
     if (String(data.isTodaySign) === "1") return "✅ 周三充值日今日已打卡" + progress(data);
     const tasks = Array.isArray(data.taskList) ? data.taskList : [];
-    log(VERSION + " 周三充值日查询：isTodaySign=" + data.isTodaySign + "，signTimes=" + data.signTimes +
-        "，任务列表 " + tasks.map(function (t) {
-            return (t.taskId || "?") + "/" + (t.status != null ? t.status : "?") +
-                (t.taskName || t.name || t.title ? "(" + String(t.taskName || t.name || t.title).slice(0, 20) + ")" : "");
-        }).join("，"));
     // llym 浏览任务完成一次后不能重复打卡，之后改调未完成的 ljdk 手动打卡任务（取编号最小的）
     let task = tasks.filter(function (t) { return t && t.taskId === "llym" && String(t.status) !== "2"; })[0];
     if (!task) {
