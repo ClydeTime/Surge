@@ -1,7 +1,7 @@
 /*
 建行生活签到 — Surge 版
 适配: MartinsKing
-版本: v1.0.16（2026-12-26）
+版本: v1.0.17（2026-12-26）
 */
 
 const $ = new Env('建行生活');
@@ -160,7 +160,7 @@ async function autoLogin() {
     body: $.ALBody
   }
   return new Promise(resolve => {
-    $.post(opt, async (error, response, data) => {
+    $httpClient.post(opt, async (error, response, data) => {
       try {
         $.log(`autoLogin bodyLen=${$.ALBody ? $.ALBody.length : 0} bodyKeys=${(() => { try { return Object.keys(JSON.parse($.ALBody)).join(','); } catch (e) { return '非JSON'; } })()}`);
         $.log(`autoLogin 头数=${$.info2.Headers ? Object.keys($.info2.Headers).length : 0} 头名=${$.info2.Headers ? Object.keys($.info2.Headers).join(',') : ''}`);
