@@ -1,7 +1,7 @@
 /*
 建行生活签到 — Surge 版
 适配: MartinsKing
-版本: v1.0.5（2026-12-26）
+版本: v1.0.6（2026-12-26）
 */
 
 const $ = new Env('建行生活');
@@ -161,7 +161,8 @@ async function autoLogin() {
   return new Promise(resolve => {
     $.post(opt, async (error, response, data) => {
       try {
-        let result = $.toObj(data) || response.body;
+        $.log(`autoLogin error=${error || ''} status=${response && (response.status || response.statusCode)} dataLen=${data ? String(data).length : 0}`);
+        let result = $.toObj(data) || (response && response.body);
         // 如果数据未加密，则 session 未过期
         if (result?.errCode) {
           // {"newErrMsg":"未能处理您的请求。如有疑问，请咨询在线客服或致电95533","data":"","reqFlowNo":"","errCode":"0","errMsg":"session未失效,勿重复登录"}
