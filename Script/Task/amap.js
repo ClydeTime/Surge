@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.20（2026-12-24）
+版本: v1.8.21（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.20';
+const VERSION = 'v1.8.21';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -284,11 +284,12 @@ function awardAmount(today, obj) {
 }
 
 async function signMember(ck, signTerm) {
-  // 新渠道直接签到，重复签到返回 102002 即今日已签到
+  // 新渠道直接签到，重复签到返回 102002 即今日已签到；signTerm 期次未知时逐个试
   const signDay = new Date().getDay() + 1;
+  for (const term of [signTerm, 1, 2, 3, 4, 5, 6, 7, 8].filter((v, i, a) => v != null && a.indexOf(v) === i)) {
   const done = await post(buildRequest(MEMBER_END.signPath, {
     playID: MEMBER_END.playID,
-    signTerm: signTerm != null ? signTerm : 1,
+    signTerm: term,
     signType: '1',
     signDay,
     ts: Math.floor(Date.now() / 1000),
@@ -305,7 +306,10 @@ async function signMember(ck, signTerm) {
       : `✅ 新渠道：今日已签到（${todayLabel()}${award}）`;
   }
   if (isAuthFail(obj.message)) return '❌ 新渠道：CK 已失效';
-  return `❌ 新渠道：签到失败：${obj.message || `code=${obj.code}`}`;
+  if (!/signTerm/.test(String(obj.message || ''))) return `❌ 新渠道：签到失败：${obj.message || `code=${obj.code}`}`;
+  console.log(`新渠道 signTerm=${term} 不匹配，继续试`);
+  }
+  return '❌ 新渠道：签到失败：signTerm 期次试完仍不匹配';
 }
 async function runSignIn() {
   let ck = null;
