@@ -1,7 +1,7 @@
 /*
 建行生活签到 — Surge 版
 适配: MartinsKing
-版本: v1.0.17（2026-12-26）
+版本: v1.0.18（2026-12-26）
 */
 
 const $ = new Env('建行生活');
@@ -148,7 +148,7 @@ function GetCookie() {
 // 刷新 session
 async function autoLogin() {
   let opt = {
-    url: `https://xc.ccblife.ccb.com/p1ccbl/service/common-service/txCtrl?txcode=autoLogin`,
+    url: `https://xc1.ccblife.ccb.com/p1ccbl/service/common-service/txCtrl?txcode=autoLogin`,
     headers: (() => { const h = Object.assign({}, $.info2.Headers || {}); delete h['content-length']; delete h['priority']; delete h['accept-encoding']; return Object.keys(h).length ? h : {
       'AppVersion': AppVersion,
       'Content-Type': `application/json`,
