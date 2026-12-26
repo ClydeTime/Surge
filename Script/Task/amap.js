@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.18（2026-12-24）
+版本: v1.8.19（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.18';
+const VERSION = 'v1.8.19';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -241,6 +241,7 @@ async function signOneEnd(end, ck) {
     return `⚠️ ${end.name}：还没抓到设备字段，开启 GetCookie 进福利中心一次即可`;
   }
   const { daily, today, error } = await queryToday(end, ck);
+  if (daily && daily.signTerm != null) globalThis.__signTerm = daily.signTerm;
   if (error) return `❌ ${end.name}：${error}`;
   const award = today.award && today.award.amount != null ? `，奖励 ${today.award.amount} 里程` : '';
   if (Number(today.isSign) === 1) return `✅ ${end.name}：今日已签到（${today.date}${award}）`;
@@ -282,12 +283,12 @@ function awardAmount(today, obj) {
   return null;
 }
 
-async function signMember(ck) {
+async function signMember(ck, signTerm) {
   // 新渠道直接签到，重复签到返回 102002 即今日已签到
   const signDay = new Date().getDay() + 1;
   const done = await post(buildRequest(MEMBER_END.signPath, {
     playID: MEMBER_END.playID,
-    signTerm: 1,
+    signTerm: signTerm != null ? signTerm : 1,
     signType: '1',
     signDay,
     ts: Math.floor(Date.now() / 1000),
@@ -320,7 +321,7 @@ async function runSignIn() {
     console.log(line.replace(/^\S+ /, ''));
     lines.push(line);
   }
-  const memberLine = await signMember(ck);
+  const memberLine = await signMember(ck, globalThis.__signTerm);
   console.log(memberLine.replace(/^\S+ /, ''));
   lines.push(memberLine);
   if (lines.every((line) => line.includes('CK 已失效'))) {
