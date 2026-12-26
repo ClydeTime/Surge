@@ -1,7 +1,7 @@
 /*
 建行生活签到 — Surge 版
 适配: MartinsKing
-版本: v1.0.7（2026-12-26）
+版本: v1.0.8（2026-12-26）
 */
 
 const $ = new Env('建行生活');
@@ -134,7 +134,8 @@ function GetCookie() {
       autoLoginInfo = {
         "DeviceId": $.DeviceId,
         "MBCUserAgent": $.MBCUserAgent,
-        "Body": $request.body
+        "Body": $request.body,
+        "Headers": $request.headers
       }
       $.setdata($.toStr(autoLoginInfo), 'JHSH_LOGIN_INFO');
       $.log($.toStr(autoLoginInfo) + "写入成功");
@@ -148,14 +149,13 @@ function GetCookie() {
 async function autoLogin() {
   let opt = {
     url: `https://xc.ccblife.ccb.com/p1ccbl/service/common-service/txCtrl?txcode=autoLogin`,
-    headers: {
+    headers: Object.assign({}, $.info2.Headers || {
       'AppVersion': AppVersion,
       'Content-Type': `application/json`,
       'DeviceId': $.DeviceId,
       'Accept': `application/json`,
-      'MBC-User-Agent': $.MBCUserAgent,
-			'Cookie': ''
-    },
+      'MBC-User-Agent': $.MBCUserAgent
+    }),
     body: $.ALBody
   }
   return new Promise(resolve => {
