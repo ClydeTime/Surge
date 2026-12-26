@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/cmcc-sign.snippet
 适配: MartinsKing
-版本: v1.1.4（2026-12-23）
+版本: v1.1.5（2026-12-26）
 
 用法: 装 CMCC-AutoSign 模块或签到合集（二选一），CK 抓取常开，只命中登录与签到接口；
 冷启动中国移动 App 一次保存自动登录模板，再进「我的 → 签到有礼」签到页一次，
@@ -16,7 +16,7 @@ var CM_AES=function(){var r,n=new Uint8Array(256),t=new Uint8Array(256),a=new Ui
 
 // ---------- 常量与状态 ----------
 
-const VERSION = "v1.1.4";
+const VERSION = "v1.1.5";
 const STORE_KEY = "cmcc_surge_state_v1";
 const BASE = "https://wx.10086.cn";
 const DEFAULT_ACTIVITY = "1021122301";
@@ -547,64 +547,80 @@ async function wedApi(st, path, body) {
     return json;
 }
 
-async function runWedTask(st) {
-    // 没有 HLWHD 时走 SSO 登录跳到活动页，逐跳收集 Set-Cookie 自举
-    const hadHlwhd = !!st.hlwhd;
-    if (!hadHlwhd) {
-        try {
-            const wedAct = BASE + "/hlwyxhdhub/act-wedrecharge/1024101716?pageId=1849008675699650560&channelId=P00000151539";
-            const lp = await getLoginPage(st, wedAct, BASE + "/hlwyxhdhub/act-wedrecharge/index.html");
-            let resp = null;
-            if (st.jwt) {
-                resp = await postLogin(st, lp, "jwt", st.jwt);
-                if (resp.code !== "SUCCESS") resp = null;
+// 没有 HLWHD 或已过期时走 SSO 登录跳到活动页，逐跳收集 Set-Cookie 自举
+async function bootstrapHlwhd(st) {
+    try {
+        const wedAct = BASE + "/hlwyxhdhub/act-wedrecharge/1024101716?pageId=1849008675699650560&channelId=P00000151539";
+        const lp = await getLoginPage(st, wedAct, BASE + "/hlwyxhdhub/act-wedrecharge/index.html");
+        let resp = null;
+        if (st.jwt) {
+            resp = await postLogin(st, lp, "jwt", st.jwt);
+            if (resp.code !== "SUCCESS") resp = null;
+        }
+        if (!resp && st.appToken) {
+            resp = await postLogin(st, lp, "token", st.appToken);
+            if (resp.code !== "SUCCESS") resp = null;
+        }
+        const data = (resp && resp.data) || {};
+        if (data.jwt) st.jwt = String(data.jwt);
+        if (!data.url) throw new Error("SSO 登录未返回活动页地址" + (resp && resp.code ? "（" + resp.code + "）" : ""));
+        let url = data.url;
+        const map = {};
+        for (let hop = 0; hop < 6; hop++) {
+            const res = await http("get", url, {
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "zh-CN,zh-Hans;q=0.9",
+                "User-Agent": st.h5Ua || H5_UA,
+                "Cookie": st.h5Cookie
+            }, null, false);
+            Object.assign(map, cookieMap(headerOf(res.headers, "set-cookie")));
+            const loc = headerOf(res.headers, "location");
+            if (res.status >= 300 && res.status < 400 && loc) {
+                url = /^https?:\/\//.test(loc) ? loc : BASE + (loc.charAt(0) === "/" ? loc : "/" + loc);
+                continue;
             }
-            if (!resp && st.appToken) {
-                resp = await postLogin(st, lp, "token", st.appToken);
-                if (resp.code !== "SUCCESS") resp = null;
-            }
-            const data = (resp && resp.data) || {};
-            if (data.jwt) st.jwt = String(data.jwt);
-            if (data.url) {
-                let url = data.url;
-                const map = {};
-                for (let hop = 0; hop < 6; hop++) {
-                    const res = await http("get", url, {
-                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                        "Accept-Language": "zh-CN,zh-Hans;q=0.9",
-                        "User-Agent": st.h5Ua || H5_UA,
-                        "Cookie": st.h5Cookie
-                    }, null, false);
-                    Object.assign(map, cookieMap(headerOf(res.headers, "set-cookie")));
-                    const loc = headerOf(res.headers, "location");
-                    if (res.status >= 300 && res.status < 400 && loc) {
-                        url = /^https?:\/\//.test(loc) ? loc : BASE + (loc.charAt(0) === "/" ? loc : "/" + loc);
-                        continue;
-                    }
-                    break;
-                }
-                if (mergeSessionCookies(st, map)) {
-                    st.hlwhdAt = Date.now();
-                    saveState(st);
-                }
-            }
-        } catch (e) { /* 自举失败继续走查询判定 */ }
+            break;
+        }
+        if (mergeSessionCookies(st, map)) {
+            st.hlwhdAt = Date.now();
+            saveState(st);
+        }
+        if (!st.hlwhd) throw new Error("活动页跳转未下发 HLWHD 会话");
+        log(VERSION + " 周三充值日会话已自举获取");
+        return true;
+    } catch (e) {
+        log(VERSION + " 周三充值日会话自举失败：" + errText(e));
+        return false;
     }
+}
+
+function clearHlwhd(st) {
+    delete st.hlwhd;
+    delete st.notifiedWed;
+    const cur = cookieHeaderMap(st.h5Cookie);
+    delete cur.HLWHD_SESSION_TOKEN;
+    st.h5Cookie = h5CookieOf(cur);
+    saveState(st);
+}
+
+async function runWedTask(st) {
+    let attempted = false;
+    let bootOk = false;
+    if (!st.hlwhd) { attempted = true; bootOk = await bootstrapHlwhd(st); }
     let info = await wedApi(st, "querySignActInfo", {});
-    if (info.code === "GOTO_LOGIN" && !hadHlwhd && st.hlwhd) {
+    // 存的会话已过期时清掉再自举重试，不要直接报失效等明天
+    if (info.code === "GOTO_LOGIN" && !attempted) {
+        clearHlwhd(st);
+        attempted = true;
+        bootOk = await bootstrapHlwhd(st);
+        if (bootOk) info = await wedApi(st, "querySignActInfo", {});
+    } else if (info.code === "GOTO_LOGIN" && bootOk) {
+        // 自举刚拿到的会话第一次查询仍回 GOTO_LOGIN 时再查一次
         info = await wedApi(st, "querySignActInfo", {});
     }
-    if (info.code === "GOTO_LOGIN" && !hadHlwhd && !st.hlwhd) {
-        return "⚠️ 周三充值日打卡：未获取活动会话，进一次周三充值日页面自动抓取";
-    }
     if (info.code === "GOTO_LOGIN") {
-        delete st.hlwhd;
-        delete st.notifiedWed;
-        const cur = cookieHeaderMap(st.h5Cookie);
-        delete cur.HLWHD_SESSION_TOKEN;
-        st.h5Cookie = h5CookieOf(cur);
-        saveState(st);
-        return "❌ 周三充值日打卡：活动会话已失效，进一次周三充值日页面重新抓取";
+        clearHlwhd(st);
+        return "❌ 周三充值日打卡：活动会话已失效且自举未拿到，进一次周三充值日页面重新抓取";
     }
     if (info.code !== "0") return "❌ 周三充值日打卡：查询失败 " + info.code + " " + (info.msg || "");
     let data = info.data || {};
