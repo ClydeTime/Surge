@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.21（2026-12-24）
+版本: v1.8.22（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.21';
+const VERSION = 'v1.8.22';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -241,7 +241,7 @@ async function signOneEnd(end, ck) {
     return `⚠️ ${end.name}：还没抓到设备字段，开启 GetCookie 进福利中心一次即可`;
   }
   const { daily, today, error } = await queryToday(end, ck);
-  if (daily && daily.signTerm != null) { globalThis.__signTerm = daily.signTerm; console.log(`旧渠道 signTerm=${daily.signTerm}`); }
+  if (daily && daily.signTerm != null) { globalThis.__signTerm = daily.signTerm; }
   if (error) return `❌ ${end.name}：${error}`;
   const award = today.award && today.award.amount != null ? `，奖励 ${today.award.amount} 里程` : '';
   if (Number(today.isSign) === 1) return `✅ ${end.name}：今日已签到（${today.date}${award}）`;
@@ -307,7 +307,6 @@ async function signMember(ck, signTerm) {
   }
   if (isAuthFail(obj.message)) return '❌ 新渠道：CK 已失效';
   if (!/signTerm/.test(String(obj.message || ''))) return `❌ 新渠道：签到失败：${obj.message || `code=${obj.code}`}`;
-  console.log(`新渠道 signTerm=${term} 不匹配，继续试`);
   }
   return '❌ 新渠道：签到失败：signTerm 期次试完仍不匹配';
 }
