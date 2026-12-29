@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.26（2026-12-24）
+版本: v1.8.27（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.26';
+const VERSION = 'v1.8.27';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -229,7 +229,6 @@ async function queryToday(end, ck, extra) {
   }
   const daily = obj.data && obj.data.playMap && obj.data.playMap.dailySign;
   if (!obj.data || !obj.data.actID || !daily || !Array.isArray(daily.signList)) {
-    console.log(`旧渠道查询结构 data=${!!obj.data} actID=${obj.data && obj.data.actID} playMapKeys=${obj.data && obj.data.playMap ? Object.keys(obj.data.playMap).join(',') : '无'} dailyKeys=${daily ? Object.keys(daily).join(',') : '无'}`);
     return { error: '活动数据异常，活动可能已变更' };
   }
   const today = daily.signList.find((t) => t && t.date === todayLabel());
@@ -252,14 +251,13 @@ async function signOneEnd(end, ck) {
       }, ck, end));
       if (done.error) continue;
       const obj = done.obj;
-      console.log(`旧渠道直签 signTerm=${term} code=${obj.code} message=${obj.message || ''}`);
       if (String(obj.code) === '1' || String(obj.code) === '102002' || /已签|重复/.test(String(obj.message || ''))) {
         const amount = awardAmount(null, obj);
         return `✅ ${end.name}：${String(obj.code) === '1' ? '签到成功' : '今日已签到'}（${todayLabel()}${amount != null ? `，奖励 ${amount} 里程` : ''}）`;
       }
       if (!/signTerm/.test(String(obj.message || ''))) break;
     }
-    return `❌ ${end.name}：${error}`;
+    return `⚠️ ${end.name}：活动已过期，等待新一期`;
   }
   const award = today.award && today.award.amount != null ? `，奖励 ${today.award.amount} 里程` : '';
   if (Number(today.isSign) === 1) return `✅ ${end.name}：今日已签到（${today.date}${award}）`;
