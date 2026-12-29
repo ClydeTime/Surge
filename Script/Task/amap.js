@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.25（2026-12-24）
+版本: v1.8.26（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.25';
+const VERSION = 'v1.8.26';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -337,7 +337,12 @@ async function runSignIn() {
     return;
   }
   const lines = [];
-  const memberLine = await signMember(ck, null);
+  for (const end of ENDS) {
+    const line = await signOneEnd(end, ck);
+    console.log(line.replace(/^\S+ /, ''));
+    lines.push(line);
+  }
+  const memberLine = await signMember(ck, globalThis.__signTerm);
   console.log(memberLine.replace(/^\S+ /, ''));
   lines.push(memberLine);
   if (lines.every((line) => line.includes('CK 已失效'))) {
