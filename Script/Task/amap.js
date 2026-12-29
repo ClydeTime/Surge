@@ -3,13 +3,13 @@
 来源: 灰佬（苍井灰灰）
 参考: https://raw.githubusercontent.com/wf021325/qx/master/task/ampDache.js
 适配: MartinsKing
-版本: v1.8.28（2026-12-24）
+版本: v1.8.29（2026-12-24）
 
 用法: 开启 GetCookie，进高德打车福利中心抓 CK 后关闭；
 每天 00:01 自动签到，09:01 兜底。
 */
 
-const VERSION = 'v1.8.28';
+const VERSION = 'v1.8.29';
 const CK_KEY = 'GD_Val';
 const MEMBER_END = { name: '新渠道', host: 'm5-zb.amap.com', node: 'amap', channel: 'h5_common',
   actID: '5Xb6fVEpEXs', playID: '5Xb6fVQMzVS', signPath: '/ws/car-place/activity/daily_sign/do_sign',
@@ -326,24 +326,6 @@ async function signMember(ck, signTerm) {
   }
   return '❌ 新渠道：签到失败：signTerm 期次试完仍不匹配';
 }
-
-async function probeOld(ck) {
-  const end = ENDS[0];
-  const variants = [
-    ['actID空', Object.assign({}, end, { actID: '' }), null],
-    ['playID空', Object.assign({}, end, { playID: '' }), null],
-    ['actID和playID都空', Object.assign({}, end, { actID: '', playID: '' }), null],
-    ['h5_common渠道', end, 'h5_common'],
-  ];
-  for (const [name, e, ch] of variants) {
-    const r = await post(buildRequest('/ws/car-place/show', {
-      playID: e.playID, playTypes: 'dailySign', playIDs: e.playID, ts: Date.now(),
-    }, ck, e, ch));
-    if (r.error) { console.log(`探针 ${name}: ${r.error}`); continue; }
-    const o = r.obj;
-    console.log(`探针 ${name}: code=${o.code} actID=${o.data && o.data.actID} playMapKeys=${o.data && o.data.playMap ? Object.keys(o.data.playMap).join(',') : '无'} message=${o.message || ''}`);
-  }
-}
 async function runSignIn() {
   let ck = null;
   try { ck = JSON.parse($persistentStore.read(CK_KEY) || 'null'); } catch (e) { ck = null; }
@@ -352,7 +334,6 @@ async function runSignIn() {
     notify('高德打车签到', '❌ 未获取 CK，请开启 GetCookie 进打车福利中心抓取');
     return;
   }
-  await probeOld(ck);
   const lines = [];
   for (const end of ENDS) {
     const line = await signOneEnd(end, ck);
