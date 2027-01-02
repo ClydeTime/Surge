@@ -8,6 +8,7 @@
 拼多多打卡 = type=cron,cronexp="18 8,12 * * *",script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js,timeout=60,wake-system=1
 
 拼多多CK(App) = type=http-request,requires-body=0,pattern=^https:\/\/api\.pinduoduo\.com\/api\/alexa\/homepage\/hub(\?.*)?$,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
+拼多多CK(消费券页) = type=http-request,requires-body=0,pattern=^https:\/\/m\.pinduoduo\.net\/tandy_vase\.html\?.*__rp_name=xbrand_special_sale,script-path=https://raw.githubusercontent.com/ClydeTime/Surge/main/Script/Task/pdddk.js
 
 [MITM]
-hostname = %APPEND% api.pinduoduo.com
+hostname = %APPEND% api.pinduoduo.com, m.pinduoduo.net
