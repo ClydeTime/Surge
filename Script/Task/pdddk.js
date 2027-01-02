@@ -3,10 +3,10 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.0.8（2026-12-24）
+版本: v1.0.9（2027-01-02）
 
 用法: 装 PDD-AutoSign 模块或签到合集（二选一），CK 抓取常开，
-打开拼多多走到首页等接口时刷新 token；每天 08:18/12:18 自动打卡，抽奖日不抽。
+打开拼多多走到首页等接口时刷新 token；每天 08:18/12:18 自动打卡并点亮消费券，抽奖日不抽。
 注意: Surge 同一请求只跑第一个匹配的 http-request 脚本，不要再启用
 其他匹配 api.pinduoduo.com 的请求脚本（如旧版轮换观察），会挡住 CK 抓取。
 */
@@ -15,6 +15,11 @@ const STATE_KEY = "pdd_surge_state_v1";
 const API_BASE = "https://m.pinduoduo.net/proxy/api/api";
 const INDEX_PATH = "/brand-burberry/bybt_point/index";
 const SIGN_PATH = "/brand-burberry/bybt_point/manual_sign";
+// 消费券点亮：路径由消费券页 JS 的 /api/brand-sega/... 按现有代理前缀推得，未真机验证
+const LIGHT_INDEX_PATH = "/brand-sega/special-sale-coupon/index";
+const LIGHT_START_PATH = "/brand-sega/light-up/start_task";
+const LIGHT_END_PATH = "/brand-sega/light-up/end_task";
+const COUPON_PAGE_URL = "https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_special_sale&_pdd_fs=1&_pdd_tc=ffffff&_pdd_sbs=1";
 const PAGE_URL = "https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing&_pdd_fs=1&_pdd_tc=ffffff&_pdd_sbs=1&access_from=home&anchor_module=point_sign_module";
 const USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Model/iPhone15,3 phh_ios_version/8.35.0 phh_ios_build/202612071710 pversion/0";
 const CAPTURE_LOG_INTERVAL = 10 * 60 * 1000;           // CK 未变化日志最密 10 分钟一次，避免打开 App 时刷屏
@@ -209,13 +214,13 @@ function absorbSetCookie(st, headers) {
     });
 }
 
-function post(st, path, payload, noAnti) {
+function post(st, path, payload, noAnti, referer) {
     const headers = {
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "zh-CN,zh-Hans;q=0.9",
         "Content-Type": "application/json;charset=UTF-8",
         "Origin": "https://m.pinduoduo.net",
-        "Referer": PAGE_URL,
+        "Referer": referer || PAGE_URL,
         "User-Agent": USER_AGENT,
         "Cookie": buildCookie(st),
         "p-mode": "1"
@@ -365,6 +370,60 @@ function markDone(st, result) {
     saveState(st);
 }
 
+
+// ---------- 消费券点亮 ----------
+// 独立于打卡：任何失败只返回一行状态，绝不影响打卡结果；点满只汇报不自动兑换
+function lightModule(json) {
+    const root = (json && (json.result || json.data)) || {};
+    return root.lightUpModule || (json && json.lightUpModule) || null;
+}
+
+async function lightPost(st, path, payload) {
+    let res = await post(st, path, payload, false, COUPON_PAGE_URL);
+    if (st.antiToken && res.status === 424) {
+        log("点亮请求被 anti-token 拦截（424），去掉后重试一次");
+        res = await post(st, path, payload, true, COUPON_PAGE_URL);
+        if (!isFailed(res)) { st.antiToken = ""; st.antiTokenAt = 0; saveState(st); }
+    }
+    return res;
+}
+
+async function lightUp(st) {
+    try {
+        if (st.lastLightDate === today()) return "消费券点亮 ➖ 今日已点亮";
+        const idx = await lightPost(st, LIGHT_INDEX_PATH, {});
+        if (isAuthFail(idx.json) || isFailed(idx)) return "消费券点亮 ⚠️ 查询失败" + respSuffix(idx.json);
+        const mod = lightModule(idx.json);
+        if (!mod) return "消费券点亮 ⚠️ 未返回点亮模块";
+        const cur = numOr(mod.currentNum, -1), target = numOr(mod.targetNum, 6);
+        if (cur >= target) return "消费券点亮 ✅ 已点满 " + cur + "/" + target + "，待兑换（未自动领）";
+        const start = await lightPost(st, LIGHT_START_PATH, {});
+        const sroot = (start.json && (start.json.result || start.json.data)) || {};
+        const taskId = sroot.taskId || sroot.task_id || (start.json && start.json.taskId);
+        if (isFailed(start) || !taskId) {
+            const msg = respMsg(start.json);
+            if (/已点亮|今日已/.test(msg)) { st.lastLightDate = today(); saveState(st); return "消费券点亮 ➖ 今日已点亮（" + cur + "/" + target + "）"; }
+            return "消费券点亮 ❌ 开始失败" + respSuffix(start.json);
+        }
+        const waitSec = Math.min(Math.max(numOr(sroot.taskDuration, 0), 0), 40);
+        log("点亮任务已开始，等待 " + waitSec + " 秒");
+        if (waitSec > 0) await sleep(waitSec * 1000);
+        const end = await lightPost(st, LIGHT_END_PATH, { task_id: taskId });
+        if (isFailed(end)) return "消费券点亮 ❌ 结束失败" + respSuffix(end.json);
+        await sleep(1000);
+        const again = await lightPost(st, LIGHT_INDEX_PATH, {});
+        const mod2 = lightModule(again.json);
+        const cur2 = mod2 ? numOr(mod2.currentNum, -1) : -1;
+        if (cur2 > cur) {
+            st.lastLightDate = today(); saveState(st);
+            return "消费券点亮 ✅ " + cur2 + "/" + target + (cur2 >= target ? "，已点满待兑换（未自动领）" : "");
+        }
+        return "消费券点亮 ⚠️ 已提交但进度未确认（" + cur + "/" + target + "），12:18 再试";
+    } catch (e) {
+        return "消费券点亮 ⚠️ " + errText(e);
+    }
+}
+
 // ---------- 定时打卡（cron） ----------
 
 async function cron() {
@@ -372,11 +431,12 @@ async function cron() {
     if (!st.token && !st.uid) return notify("拼多多未获取到 CK", "开启 GetCookie 后打开拼多多抓一次");
     if (!st.token || !st.uid) return notify("拼多多 CK 不完整", "开启 GetCookie 后打开拼多多重抓");
     // 当日已处理过则不再请求（12:18 兜底和手动重跑都会走到这里）
+    log("版本 v1.0.9，开始执行拼多多百亿补贴打卡");
     if (st.lastRunDate === today() && st.lastRunUid === st.uid &&
         (st.lastResult === "signed" || st.lastResult === "draw")) {
-        return notify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", "");
+        const lightLine = await lightUp(st);
+        return notify(st.lastResult === "draw" ? "拼多多今日抽奖日" : "拼多多今日已打卡", lightLine);
     }
-    log("版本 v1.0.8，开始执行拼多多百亿补贴打卡");
 
     let indexRes;
     try {
@@ -415,19 +475,19 @@ async function cron() {
     log(stateText + "，当前积分 " + before.point + "，已连签 " + before.days + " 天");
 
     if (before.state === "signed") {
-        notify("拼多多今日已打卡", summary(before) + ageWarnSuffix(st));
+        notify("拼多多今日已打卡", summary(before) + ageWarnSuffix(st) + " · " + await lightUp(st));
         return markDone(st, "signed");
     }
     if (before.state === "draw") {
         const s = summary(before);
-        notify("拼多多今日抽奖日", "未自动抽奖" + (s ? " · " + s : "") + ageWarnSuffix(st));
+        notify("拼多多今日抽奖日", "未自动抽奖" + (s ? " · " + s : "") + ageWarnSuffix(st) + " · " + await lightUp(st));
         return markDone(st, "draw");
     }
     if (before.state !== "can") {
         // 状态不明不算完成，12:18 还会再试
         const s = summary(before);
         notify("拼多多今日暂不可打卡",
-            (before.hasSignModule ? "未找到可打卡状态" : "未返回打卡模块") + (s ? " · " + s : ""));
+            (before.hasSignModule ? "未找到可打卡状态" : "未返回打卡模块") + (s ? " · " + s : "") + " · " + await lightUp(st));
         return markDone(st, "unknown");
     }
 
@@ -442,7 +502,7 @@ async function cron() {
     if (isAuthFail(signRes.json)) return notifyAuthFail(st);
     if (isFailed(signRes)) {
         if (/已打卡|已签到|已签|重复/.test(respMsg(signRes.json))) {
-            notify("拼多多今日已打卡", summary(before));
+            notify("拼多多今日已打卡", summary(before) + " · " + await lightUp(st));
             return markDone(st, "signed");
         }
         return notifyFail(signRes);
@@ -469,7 +529,7 @@ async function cron() {
     if (after.days !== null && after.days % 7 === 6) parts.push("明天抽奖日");
     log("打卡成功：" + parts.join("，"));
     if (!parts.length && toast) parts.push(toast);
-    notify("拼多多打卡成功", parts.join(" · ") + ageWarnSuffix(st));
+    notify("拼多多打卡成功", parts.join(" · ") + ageWarnSuffix(st) + " · " + await lightUp(st));
     markDone(st, "signed");
 }
 
