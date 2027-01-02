@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.2.1（2027-01-02）
+版本: v1.2.2（2027-01-02）
 
 用法: 装 PDD-AutoSign 模块或签到合集（二选一），CK 抓取常开，
 打开拼多多走到首页等接口时刷新 token；每天 08:18/12:18 自动打卡并点亮消费券，抽奖日不抽。
@@ -104,9 +104,6 @@ function parseCookie(str) {
 
 function captureRequest(req) {
     const headers = lowerHeaders(req && req.headers);
-    if (String((req && req.url) || "").indexOf("xbrand_special_sale") >= 0) {
-        log("消费券页抓取，请求头字段 " + Object.keys(headers).join(","));
-    }
     const cookie = parseCookie(headers.cookie);
     const hdrToken = (headers.accesstoken || "").trim();
     const anti = (headers["anti-token"] || "").trim();
@@ -431,15 +428,8 @@ async function lightUp(st) {
     try {
         if (st.lastLightDate === today()) return "消费券点亮 ➖ 今日已点亮";
         const idx = await lightPost(st, LIGHT_INDEX_PATH, { isPostRisk: true, useNativeAntiToken: true });
-        const iroot = (idx.json && (idx.json.result || idx.json.data)) || {};
-        log("点亮查询 HTTP " + idx.status + "，顶层字段 " + Object.keys(idx.json || {}).join(",") +
-            "，result 字段 " + Object.keys(iroot).slice(0, 20).join(","));
         if (isAuthFail(idx.json) || isFailed(idx)) return "消费券点亮 ⚠️ 查询失败" + respSuffix(idx.json);
         const mod = lightModule(idx.json);
-        if (mod) log("点亮模块 " + Object.keys(mod).map(function (k) {
-            const v = mod[k];
-            return k + "=" + (v && typeof v === "object" ? (Array.isArray(v) ? "[" + v.length + "]" : "{...}") : String(v).slice(0, 40));
-        }).join("，"));
         if (!mod) return "消费券点亮 ⚠️ 未返回点亮模块";
         const cur = numOr(mod.current_num != null ? mod.current_num : mod.currentNum, -1), target = numOr(mod.target_num != null ? mod.target_num : mod.targetNum, 6);
         const actStatus = mod.activity_status != null ? mod.activity_status : mod.activityStatus;
@@ -489,7 +479,7 @@ async function cron() {
     if (!st.token && !st.uid) return notify("拼多多未获取到 CK", "开启 GetCookie 后打开拼多多抓一次");
     if (!st.token || !st.uid) return notify("拼多多 CK 不完整", "开启 GetCookie 后打开拼多多重抓");
     // 当日已处理过则不再请求（12:18 兜底和手动重跑都会走到这里）
-    log("版本 v1.2.1，开始执行拼多多百亿补贴打卡");
+    log("版本 v1.2.2，开始执行拼多多百亿补贴打卡");
     if (st.lastRunDate === today() && st.lastRunUid === st.uid &&
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         const lightLine = await lightUp(st);
