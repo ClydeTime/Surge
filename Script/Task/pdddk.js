@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.1.8（2027-01-02）
+版本: v1.1.9（2027-01-02）
 
 用法: 装 PDD-AutoSign 模块或签到合集（二选一），CK 抓取常开，
 打开拼多多走到首页等接口时刷新 token；每天 08:18/12:18 自动打卡并点亮消费券，抽奖日不抽。
@@ -449,7 +449,7 @@ async function lightUp(st) {
         const cur = numOr(mod.current_num != null ? mod.current_num : mod.currentNum, -1), target = numOr(mod.target_num != null ? mod.target_num : mod.targetNum, 6);
         const actStatus = mod.activity_status != null ? mod.activity_status : mod.activityStatus;
         if (actStatus === 99) log("点亮查询受限（status=99），仍试一次 start_task");
-        if (cur >= target) return "消费券点亮 ✅ 已点满 " + cur + "/" + target + "，待兑换（未自动领）";
+        if (actStatus !== 99 && cur >= target) return "消费券点亮 ✅ 已点满 " + cur + "/" + target + "，待兑换（未自动领）";
         const start = await lightPost(st, LIGHT_START_PATH, { isPostRisk: true, useNativeAntiToken: true });
         const sroot = (start.json && (start.json.result || start.json.data)) || {};
         const taskId = sroot.taskId || sroot.task_id || (start.json && start.json.taskId);
@@ -489,7 +489,7 @@ async function cron() {
     if (!st.token && !st.uid) return notify("拼多多未获取到 CK", "开启 GetCookie 后打开拼多多抓一次");
     if (!st.token || !st.uid) return notify("拼多多 CK 不完整", "开启 GetCookie 后打开拼多多重抓");
     // 当日已处理过则不再请求（12:18 兜底和手动重跑都会走到这里）
-    log("版本 v1.1.8，开始执行拼多多百亿补贴打卡");
+    log("版本 v1.1.9，开始执行拼多多百亿补贴打卡");
     if (st.lastRunDate === today() && st.lastRunUid === st.uid &&
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         const lightLine = await lightUp(st);
