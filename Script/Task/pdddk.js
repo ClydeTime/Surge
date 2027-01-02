@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.1.5（2027-01-02）
+版本: v1.1.6（2027-01-02）
 
 用法: 装 PDD-AutoSign 模块或签到合集（二选一），CK 抓取常开，
 打开拼多多走到首页等接口时刷新 token；每天 08:18/12:18 自动打卡并点亮消费券，抽奖日不抽。
@@ -420,7 +420,7 @@ async function lightPost(st, path, payload) {
 async function lightUp(st) {
     try {
         if (st.lastLightDate === today()) return "消费券点亮 ➖ 今日已点亮";
-        const idx = await lightPost(st, LIGHT_INDEX_PATH, {});
+        const idx = await lightPost(st, LIGHT_INDEX_PATH, { isPostRisk: true, useNativeAntiToken: true });
         const iroot = (idx.json && (idx.json.result || idx.json.data)) || {};
         log("点亮查询 HTTP " + idx.status + "，顶层字段 " + Object.keys(idx.json || {}).join(",") +
             "，result 字段 " + Object.keys(iroot).slice(0, 20).join(","));
@@ -435,7 +435,7 @@ async function lightUp(st) {
         const actStatus = mod.activity_status != null ? mod.activity_status : mod.activityStatus;
         if (actStatus === 99) return "消费券点亮 ⚠️ 设备校验未通过（" + (mod.narrow_style_text || mod.narrowStyleText || "status=99") + "）";
         if (cur >= target) return "消费券点亮 ✅ 已点满 " + cur + "/" + target + "，待兑换（未自动领）";
-        const start = await lightPost(st, LIGHT_START_PATH, {});
+        const start = await lightPost(st, LIGHT_START_PATH, { isPostRisk: true, useNativeAntiToken: true });
         const sroot = (start.json && (start.json.result || start.json.data)) || {};
         const taskId = sroot.taskId || sroot.task_id || (start.json && start.json.taskId);
         if (isFailed(start) || !taskId) {
@@ -446,10 +446,10 @@ async function lightUp(st) {
         const waitSec = Math.min(Math.max(numOr(sroot.task_duration != null ? sroot.task_duration : sroot.taskDuration, 0), 0), 40);
         log("点亮任务已开始，等待 " + waitSec + " 秒");
         if (waitSec > 0) await sleep(waitSec * 1000);
-        const end = await lightPost(st, LIGHT_END_PATH, { task_id: taskId });
+        const end = await lightPost(st, LIGHT_END_PATH, { task_id: taskId, isPostRisk: true, useNativeAntiToken: true });
         if (isFailed(end)) return "消费券点亮 ❌ 结束失败" + respSuffix(end.json);
         await sleep(1000);
-        const again = await lightPost(st, LIGHT_INDEX_PATH, {});
+        const again = await lightPost(st, LIGHT_INDEX_PATH, { isPostRisk: true, useNativeAntiToken: true });
         const mod2 = lightModule(again.json);
         const cur2 = mod2 ? numOr(mod2.current_num != null ? mod2.current_num : mod2.currentNum, -1) : -1;
         if (cur2 > cur) {
@@ -469,7 +469,7 @@ async function cron() {
     if (!st.token && !st.uid) return notify("拼多多未获取到 CK", "开启 GetCookie 后打开拼多多抓一次");
     if (!st.token || !st.uid) return notify("拼多多 CK 不完整", "开启 GetCookie 后打开拼多多重抓");
     // 当日已处理过则不再请求（12:18 兜底和手动重跑都会走到这里）
-    log("版本 v1.1.5，开始执行拼多多百亿补贴打卡");
+    log("版本 v1.1.6，开始执行拼多多百亿补贴打卡");
     if (st.lastRunDate === today() && st.lastRunUid === st.uid &&
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         const lightLine = await lightUp(st);
