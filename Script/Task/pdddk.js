@@ -3,7 +3,7 @@
 来源: ZenmoFeiShi/Qx（TG@ZenMoFiShi）
 原重写: https://raw.githubusercontent.com/ZenmoFeiShi/Qx/main/docs/qx/pdddk.snippet
 适配: MartinsKing
-版本: v1.0.9（2027-01-02）
+版本: v1.1.0（2027-01-02）
 
 用法: 装 PDD-AutoSign 模块或签到合集（二选一），CK 抓取常开，
 打开拼多多走到首页等接口时刷新 token；每天 08:18/12:18 自动打卡并点亮消费券，抽奖日不抽。
@@ -392,8 +392,12 @@ async function lightUp(st) {
     try {
         if (st.lastLightDate === today()) return "消费券点亮 ➖ 今日已点亮";
         const idx = await lightPost(st, LIGHT_INDEX_PATH, {});
+        const iroot = (idx.json && (idx.json.result || idx.json.data)) || {};
+        log("点亮查询 HTTP " + idx.status + "，顶层字段 " + Object.keys(idx.json || {}).join(",") +
+            "，result 字段 " + Object.keys(iroot).slice(0, 20).join(","));
         if (isAuthFail(idx.json) || isFailed(idx)) return "消费券点亮 ⚠️ 查询失败" + respSuffix(idx.json);
         const mod = lightModule(idx.json);
+        if (mod) log("点亮模块 status=" + mod.activityStatus + "，进度 " + mod.currentNum + "/" + mod.targetNum);
         if (!mod) return "消费券点亮 ⚠️ 未返回点亮模块";
         const cur = numOr(mod.currentNum, -1), target = numOr(mod.targetNum, 6);
         if (cur >= target) return "消费券点亮 ✅ 已点满 " + cur + "/" + target + "，待兑换（未自动领）";
@@ -431,7 +435,7 @@ async function cron() {
     if (!st.token && !st.uid) return notify("拼多多未获取到 CK", "开启 GetCookie 后打开拼多多抓一次");
     if (!st.token || !st.uid) return notify("拼多多 CK 不完整", "开启 GetCookie 后打开拼多多重抓");
     // 当日已处理过则不再请求（12:18 兜底和手动重跑都会走到这里）
-    log("版本 v1.0.9，开始执行拼多多百亿补贴打卡");
+    log("版本 v1.1.0，开始执行拼多多百亿补贴打卡");
     if (st.lastRunDate === today() && st.lastRunUid === st.uid &&
         (st.lastResult === "signed" || st.lastResult === "draw")) {
         const lightLine = await lightUp(st);
